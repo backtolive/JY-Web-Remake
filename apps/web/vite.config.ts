@@ -4,6 +4,25 @@ import { readFile } from 'node:fs/promises';
 
 const localWorld = new URL('../../assets/generated/world-preview/world-fa9af52a0d2428da.local.json', import.meta.url);
 const localOriginalSlice = new URL('../../assets/generated/mvp/original-slice-2718220d5738c3ea.local.json', import.meta.url);
+
+/** Prevent Vite SPA fallback from returning index.html for shader file requests
+ * (e.g. Babylon.js .glsl/.frag/.vert files). Without this, shader fetches get HTML
+ * back and WebGL compilation fails with "'<' : syntax error".
+ * Only blocks non-standard extensions to avoid interfering with Vite's own assets. */
+const SHADER_EXTS = new Set(['glsl', 'frag', 'vert', 'shader', 'hlsl', 'wgsl', 'fx']);
+const notFoundForShaderFiles: Connect.NextHandleFunction = (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  const url = req.url?.split('?')[0] ?? '';
+  const ext = url.match(/\.(\w{1,10})$/)?.[1]?.toLowerCase() ?? '';
+  if (SHADER_EXTS.has(ext)) {
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'text/plain');
+    res.end('Not Found');
+    return;
+  }
+  next();
+};
+
 const serveLocalWorld: Connect.NextHandleFunction = (req, res, next) => {
   if (req.method !== 'GET' || !['/__local-world.json','/__local-original-slice.json'].includes(req.url ?? '')) return next();
   if (req.headers.host !== '127.0.0.1:4173' && req.headers.host !== '127.0.0.1:5173') {
@@ -24,8 +43,8 @@ const serveLocalWorld: Connect.NextHandleFunction = (req, res, next) => {
 export default defineConfig({
   base: './',
   plugins: [{ name: 'local-world-preview',
-    configureServer(server) { server.middlewares.use(serveLocalWorld); },
-    configurePreviewServer(server) { server.middlewares.use(serveLocalWorld); },
+    configureServer(server) { server.middlewares.use(notFoundForShaderFiles); server.middlewares.use(serveLocalWorld); },
+    configurePreviewServer(server) { server.middlewares.use(notFoundForShaderFiles); server.middlewares.use(serveLocalWorld); },
   }, { name: 'exclude-private-original-content',
     load(id) {
       const normalized=id.replaceAll('\\','/');
