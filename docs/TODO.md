@@ -39,7 +39,8 @@
 - [x] Web 端 MOD 多包載入 UI（選檔載入 3 個 MOD 包）：`importMod` 改為多檔匯入（FileList＋multiple）；一次選取多個 MOD 同時堆疊。
 - [x] 戰鬥回合展示 UI（逐步 HP 變化）：`resolveBattleDetail()` 回傳回合明細；戰鬥 UI 顯示回合表格（玩家/敵人傷害、HP 變化）；死亡 HP 紅色標出。
 - [x] RANGER.GRP 武功表提取（136B×93）：名稱/類型/傷害(10級)/攻擊範圍(10級)；43 種類型；傷害 0-900；範圍 1-6。
-- [ ] 戰鬥子系統完整實現（原版數據基礎已建立）：① 武功表接入內容包；② 探索其他 GRP 檔找敵人表/戰鬥配置；③ 攻擊範圍語意驗證；④ 格子制戰鬥引擎（回合制＋移動＋形狀判定＋方向）。KDEF opcode 6 只觸發（encounter ID + 3 未知參數），戰鬥細節在 RANGER.GRP 武功表＋原版引擎。
+- [x] 戰鬥子系統基礎實現：① 武功表接入內容包（93 種，傷害+範圍）；② 探索其他 GRP 檔（FIGHT*.GRP 100+ 戰鬥場地、EFT.GRP 特效、WARFLD.GRP 大型格線、R1/R2/R3 替代角色表）；③ 格子制戰鬥引擎（`battle-grid.ts`：15×11 格線、移動/攻擊/防禦/逃跑、敵人 AI、回合管理、24 測試）。
+- [ ] 戰鬥子系統完整實現（待原版證據）：① Web UI 接入格子制戰鬥（格線渲染+單位標記+操作按鈕）；② FIGHT*.GRP 地形解碼（壓縮格線，需 Pascal 源码）；③ 敵人屬性從原版數據提取；④ 武功 MP 消耗系統；⑤ 戰鬥動畫/過場；⑥ 攻擊範圍語意驗證（DOS 實測）。KDEF opcode 6 只觸發（encounter ID + 3 未知參數），戰鬥細節在 RANGER.GRP 武功表＋原版引擎。目前 `battle-grid.ts` 為 Community Implementation 佔位，非原版還原。
 - [x] MOD 生成器支援產出多個 MOD 包：`prepare-mod-preview.mjs` 產出 3 包（Alpha p10 / Beta p20 / Gamma p5），含衝突演示（Alpha+Beta 同目標 PATCH_CONFLICT）；`loadBase` 支援 bundle 格式。
 
 ## 2026-11-19：opcode 3 新參數形狀的事件 581 比對

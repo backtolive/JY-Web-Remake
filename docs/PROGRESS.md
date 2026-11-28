@@ -1,14 +1,14 @@
 # 進度 — 2026-11-28
 
-## 2026-11-28：武功表接入內容包（戰鬥子系統原版數據完成）（最新）
+## 2026-11-28：格子制戰鬥引擎（battle-grid.ts）（最新）
 
-Phase: Phase 3 受控事件＋Phase 6 內容種子。Status: **RANGER.GRP 武功表（136B×93）完整接入內容包（schema＋interface＋converter）；內容包現含 93 種武功定義（名稱/類型/傷害[10]/範圍[10]）**
-- Completed Tasks: RANGER.GRP 完整結構探測；武功表記錄結構解析（damage 偏移修正為 byte 36）；`martialArts` 欄位入 schema＋interface＋converter；內容包 digest 更新（eebe8ed79d73518b）；93 種武功入包（普通攻擊/野球拳/武當長拳/七傷拳/太極/黯然銷魂掌/百花神掌等）；攻擊範圍 1-6（推論：單體/相鄰/直線/十字/區域/大區域）；傷害 0-2000。
-- Files Changed: `controlled-event-schema.ts`、`controlled-event.ts`、`schemas/controlled-event-content.schema.json`（重新匯出）、`convert_original_events_generic.mjs`、`extract-martial-arts.mjs`、docs。
-- Tests Executed: 單元 162/162（concurrency=2）；root＋web typecheck；web build。
-- Test Results: 全通過。內容包 digest `eebe8ed79d73518b`（93 武功；野球拳 dmg [3..2000] range [1,1,1,1,1,4,0,0,0,0]；七傷拳 dmg [20..400] range [2,2,3,3,3,4,0,0,0,0]）。
-- Known Limitations: 攻擊範圍 1-6 語意為推論（未與原版引擎比對）；類型欄位（43 種）語意未確認；等級 7-10 的 range 為 0（未使用或語意未知）；敵人表/戰鬥配置表仍未找到。
-- Next Recommended Tasks: ① 探索其他 GRP 檔找敵人表/戰鬥配置；② 攻擊範圍語意驗證（DOS 實測）；③ 格子制戰鬥引擎實現（使用武功表傷害＋範圍數據）。
+Phase: Phase 3 受控事件＋Phase 5 戰鬥子系統。Status: **格子制回合戰鬥引擎完成（15×11 格線、移動/攻擊/防禦/逃跑、敵人 AI、武功傷害/範圍數據）**
+- Completed Tasks: `battle-grid.ts` 格子制戰鬥引擎（15×11 格線、4 方向移動、武功攻擊（傷害+範圍）、防禦（50% 減傷）、逃跑（60% 成功率）、敵人 AI（貪心逼近+範圍內攻擊）、回合管理（玩家階段→敵人階段→新回合）、序列化解序列化）；24 個單元測試；FIGHT*.GRP 探索（100+ 戰鬥場地檔案、EFT.GRP 特效、WARFLD.GRP 大型格線、R1/R2/R3 替代角色表、D1/D2/D3 對話數據）；FIGHT 格線格式確認為壓縮數據（753B 對應 26×48=1248 cells），需 Pascal 源码解碼。
+- Files Changed: `packages/game-core/src/battle-grid.ts`（新增）、`packages/game-core/src/index.ts`、`tests/unit/battle-grid.test.mjs`（新增）、docs。
+- Tests Executed: 單元 186/186（concurrency=2）；game-core typecheck；web build。
+- Test Results: 全通過。24 個 battle-grid 測試（createBattleGrid 5、tileDistance/isInRange 2、getAvailableActions 3、executeBattleAction 6、turn management 3、enemy AI 3、serialization 1、full simulation 1）。
+- Known Limitations: 戰鬥引擎為 Community Implementation（非原版還原）；FIGHT*.GRP 地形格式未解碼（壓縮格線）；敵人屬性為佔位數據（非原版）；攻擊範圍 1-6 語意為推論；無戰鬥動畫；無武功 MP 消耗；FIGHT 檔案的敵人位置/配置未提取。
+- Next Recommended Tasks: ① Web UI 接入格子制戰鬥（格線渲染＋單位標記＋操作按鈕）；② FIGHT*.GRP 地形解碼（需 Pascal 源码或 DOS 實測）；③ 敵人屬性從原版數據提取；④ 武功 MP 消耗系統；⑤ 戰鬥動畫/過場。
 
 ## 2026-11-28：MOD 衝突 UX 優化＋多包生成＋Web 多包載入＋戰鬥回合展示＋戰鬥公式＋行囊全角色
 
