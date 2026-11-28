@@ -216,10 +216,14 @@ export function getAvailableActions(state: BattleGridState, unitId: string): Bat
 
   const actions: BattleAction[] = [];
 
-  // Move: 4 directions
-  for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
-    if (isValidPosition(state, unit.x + dx, unit.y + dy, unitId)) {
-      actions.push({ type: 'move', unitId, dx, dy });
+  // Move: 4 directions, up to 3 tiles (all intermediate tiles must be clear)
+  const MOVE_RANGE = 3;
+  for (const [ddx, ddy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+    for (let step = 1; step <= MOVE_RANGE; step++) {
+      const nx = unit.x + ddx * step;
+      const ny = unit.y + ddy * step;
+      if (!isValidPosition(state, nx, ny, unitId)) break; // blocked
+      actions.push({ type: 'move', unitId, dx: ddx * step, dy: ddy * step });
     }
   }
 
