@@ -163,21 +163,48 @@ def load_scene(root, scene_id):
         'npcs': npcs, 'sha': sha, 'sdx': sdx, 'smp': smp,
     }
 
+def load_scene_entrances(root):
+    """Extract ALL scene entrance positions from RANGER.GRP section 2.
+    Returns list of (scene_id, world_x, world_y, scene_entry_x, scene_entry_y, name)."""
+    data = (root / 'RANGER.GRP').read_bytes()
+    idx = (root / 'RANGER.IDX').read_bytes()
+    sections = struct.unpack('<' + str(len(idx) // 4) + 'I', idx)
+    scene_base = sections[2]
+    scene_count = (sections[3] - scene_base) // 52
+    results = []
+    for s in range(scene_count):
+        off = scene_base + s * 52
+        name_bytes = data[off + 2:off + 12]
+        nul = name_bytes.find(0)
+        name = name_bytes[:nul if nul >= 0 else 10].decode('big5', errors='replace')
+        wx, wy = struct.unpack_from('<2h', data, off + 20)   # fields 10-11: world entrance
+        sx, sy = struct.unpack_from('<2h', data, off + 28)   # fields 14-15: scene entry
+        if 0 < wx < 480 and 0 < wy < 480:
+            results.append((s, wx, wy, sx, sy, name))
+    return results
+
 def main():
     if len(sys.argv) < 2:
-        print('Usage: python tools/extractor/combine-world-scenes.py <original-directory> [scene-ids...]')
+        print('Usage: python tools/extractor/combine-world-scenes.py <original-directory> [full-scene-ids...]')
+        print('  All scenes get portals at original RANGER.GRP positions.')
+        print('  Only listed scene-ids get full tile data + NPCs (default: 1,53).')
         sys.exit(1)
     root = Path(sys.argv[1])
-    scene_ids = [int(x) for x in sys.argv[2:]] if len(sys.argv) > 2 else [1, 53]
+    full_scene_ids = [int(x) for x in sys.argv[2:]] if len(sys.argv) > 2 else [1, 53]
     out = Path('assets/generated/combined-world')
 
     print(f'Loading world map...')
     world = load_world(root)
     print(f'  {len(world["images"])} world images, {len(world["blocked"])} blocked cells')
 
+    # Load ALL scene entrances from RANGER.GRP (original positions)
+    all_entrances = load_scene_entrances(root)
+    print(f'  {len(all_entrances)} scenes with world entrances')
+
+    # Load full tile data only for specified scenes
     scenes = {}
-    for sid in scene_ids:
-        print(f'Loading scene {sid}...')
+    for sid in full_scene_ids:
+        print(f'Loading scene {sid} (full)...')
         scenes[sid] = load_scene(root, sid)
         print(f'  scene {sid}: {len(scenes[sid]["images"])} images')
 
@@ -190,68 +217,105 @@ def main():
         'blocked': world['blocked'], 'npcs': [],
         'portals': [],
     }]
-    # Shared placeholder event so NPC markers pass content validation; the real
-    # original event is triggered at runtime via the scene-slot lookup (NPC id encodes slot).
     placeholder_event_id = pid + ':event/npc-placeholder'
     placeholder_dialogue_id = pid + ':dialogue/npc-placeholder'
+    world_blocked = set(world['blocked'])
+
+    # Place portals at ORIGINAL scene entrance positions from RANGER.GRP
+    # Full scenes get tile data + NPCs; others get minimal placeholder maps.
     scene_map_ids = {}
-    for sid in scene_ids:
+    for sid, wx, wy, sx, sy, name in all_entrances:
         mid = f'{pid}:map/scene{sid}'
         scene_map_ids[sid] = mid
-        npcs = [
-            {'id': f'{pid}:npc-{sid}-{n["slot"]}', 'x': n['x'], 'y': n['y'],
-             'eventId': placeholder_event_id}
-            for n in scenes[sid]['npcs']
-        ]
-        maps.append({
-            'id': mid, 'name': f'場景 {sid}：{scenes[sid]["name"]}',
-            'width': 64, 'height': 64,
-            'blocked': scenes[sid]['blocked'],
-            'npcs': npcs,
-            'portals': [],
+        # World portal at the original entrance position
+        # Nudge if the exact cell is blocked
+        portal_x, portal_y = wx, wy
+        if wy * 480 + wx in world_blocked:
+            for r in range(1, 8):
+                found = False
+                for dx in range(-r, r+1):
+                    for dy in range(-r, r+1):
+                        cx, cy = wx+dx, wy+dy
+                        if 0 <= cx < 480 and 0 <= cy < 480 and cy*480+cx not in world_blocked:
+                            portal_x, portal_y = cx, cy
+                            found = True
+                            break
+                    if found: break
+                if found: break
+        # Scene entry: use original RANGER.GRP position, nudge if blocked/NPC
+        entry_x, entry_y = sx, sy
+        if sid in scenes:
+            scene_blocked = set(scenes[sid]['blocked'])
+            npc_cells = {n['y'] * 64 + n['x'] for n in scenes[sid]['npcs']}
+            occupied = scene_blocked | npc_cells
+            if not (0 <= entry_x < 64 and 0 <= entry_y < 64) or entry_y * 64 + entry_x in occupied:
+                for r in range(0, 16):
+                    found = False
+                    for dx in range(-r, r+1):
+                        for dy in range(-r, r+1):
+                            cx, cy = entry_x+dx, entry_y+dy
+                            if 0 <= cx < 64 and 0 <= cy < 64 and cy*64+cx not in occupied:
+                                entry_x, entry_y = cx, cy
+                                found = True
+                                break
+                        if found: break
+                    if found: break
+        else:
+            # Placeholder scene: just use (32, 32) as entry
+            entry_x, entry_y = 32, 32
+
+        maps[0]['portals'].append({
+            'x': portal_x, 'y': portal_y, 'mapId': mid,
+            'toX': entry_x, 'toY': entry_y,
         })
 
-    # Anchor portals at the world entry (a walkable cell) so sources/destinations
-    # are never in the world's blocked border. Each scene gets an offset slot.
-    world_entry = world['entry']
-    world_blocked = set(world['blocked'])
-    def find_free(anchor, blocked_cells, width, height, exclude=frozenset()):
-        ax, ay = anchor
-        anchor_parity = (ax + ay) % 2
-        for radius in range(0, 12):
-            for dx in range(-radius, radius + 1):
-                for dy in range(-radius, radius + 1):
-                    cx, cy = ax + dx, ay + dy
-                    if (cx, cy) in exclude:
-                        continue
-                    if 0 <= cx < width and 0 <= cy < height and cy * width + cx not in blocked_cells:
-                        if (cx + cy) % 2 != anchor_parity:
-                            continue  # Unreachable via diagonal-only movement
-                        return (cx, cy)
-        return anchor
-    for i, sid in enumerate(scene_ids):
-        scene_entry = scenes[sid]['entry']
-        scene_blocked = set(scenes[sid]['blocked'])
-        # NPC cells are also non-walkable for portal placement (runtime isBlocked includes them).
-        scene_npc_cells = {n['y'] * 64 + n['x'] for n in scenes[sid]['npcs']}
-        scene_occupied = scene_blocked | scene_npc_cells
-        # World -> scene: source is a free world cell near the entry (not the entry itself);
-        # dest is the scene entry.
-        wsrc = find_free((world_entry[0] + i * 4, world_entry[1] + i * 4), world_blocked,
-                         480, 480, exclude={world_entry})
-        maps[0]['portals'].append({
-            'x': wsrc[0], 'y': wsrc[1], 'mapId': scene_map_ids[sid],
-            'toX': scene_entry[0], 'toY': scene_entry[1],
-        })
-        # Scene -> world: source is a free scene cell near the entry (not the entry itself,
-        # not an NPC cell); dest is the world entry so the player returns to the world entrance.
-        ssrc = find_free(scene_entry, scene_occupied, 64, 64, exclude={scene_entry})
-        maps[scene_ids.index(sid) + 1]['portals'].append({
-            'x': ssrc[0], 'y': ssrc[1], 'mapId': world_map_id,
-            'toX': world_entry[0], 'toY': world_entry[1],
-        })
-        print(f'  Portal: world({wsrc[0]},{wsrc[1]}) -> scene{sid}({scene_entry[0]},{scene_entry[1]}); '
-              f'scene{sid}({ssrc[0]},{ssrc[1]}) -> world({world_entry[0]},{world_entry[1]})')
+        if sid in scenes:
+            # Full scene with tile data + NPCs
+            npcs = [
+                {'id': f'{pid}:npc-{sid}-{n["slot"]}', 'x': n['x'], 'y': n['y'],
+                 'eventId': placeholder_event_id}
+                for n in scenes[sid]['npcs']
+            ]
+            scene_blocked = set(scenes[sid]['blocked'])
+            npc_cells = {n['y'] * 64 + n['x'] for n in scenes[sid]['npcs']}
+            occupied = scene_blocked | npc_cells
+            # Return portal: find a free cell near entry with same parity
+            ssrc_x, ssrc_y = entry_x, entry_y
+            anchor_parity = (entry_x + entry_y) % 2
+            for r in range(1, 12):
+                found = False
+                for dx in range(-r, r+1):
+                    for dy in range(-r, r+1):
+                        cx, cy = entry_x+dx, entry_y+dy
+                        if 0 <= cx < 64 and 0 <= cy < 64 and cy*64+cx not in occupied:
+                            if (cx+cy) % 2 != anchor_parity:
+                                continue
+                            ssrc_x, ssrc_y = cx, cy
+                            found = True
+                            break
+                    if found: break
+                if found: break
+            maps.append({
+                'id': mid, 'name': f'場景 {sid}：{name}',
+                'width': 64, 'height': 64,
+                'blocked': scenes[sid]['blocked'],
+                'npcs': npcs,
+                'portals': [{'x': ssrc_x, 'y': ssrc_y, 'mapId': world_map_id,
+                             'toX': portal_x, 'toY': portal_y}],
+            })
+            print(f'  Full portal: world({portal_x},{portal_y}) -> scene{sid}({entry_x},{entry_y}); '
+                  f'scene{sid}({ssrc_x},{ssrc_y}) -> world({portal_x},{portal_y})')
+        else:
+            # Minimal placeholder scene (no tile data, just a return portal)
+            maps.append({
+                'id': mid, 'name': f'場景 {sid}：{name}（未載入）',
+                'width': 64, 'height': 64,
+                'blocked': [y * 64 + x for y in range(64) for x in range(64)
+                            if x < 1 or y < 1 or x > 62 or y > 62],
+                'npcs': [],
+                'portals': [{'x': entry_x, 'y': entry_y, 'mapId': world_map_id,
+                             'toX': portal_x, 'toY': portal_y}],
+            })
 
     # Per-map projected maps: each map gets its own projected map with proper images
     projected_maps = []
@@ -275,8 +339,10 @@ def main():
             'layers': world_layers,
         },
     })
-    # Scene projected maps
-    for sid in scene_ids:
+    # Scene projected maps (only for full scenes with tile data)
+    for sid in full_scene_ids:
+        if sid not in scenes:
+            continue
         ground_raw = struct.pack('<4096h', *scenes[sid]['ground'])
         building_raw = struct.pack('<4096h', *scenes[sid]['building'])
         projected_maps.append({
@@ -314,30 +380,33 @@ def main():
         'package': pkg,
         'projectedMaps': projected_maps,
         'previewNotes': [
-            f'結合世界地圖（480×480）＋{len(scene_ids)} 個場景（64×64）。',
-            f'Portals：世界→場景（場景入口位置）＋場景→世界（角落返回）。',
-            f'每張地圖有獨立 projected map（{len(projected_maps)} 個渲染層）。',
+            f'結合世界地圖（480×480）＋{len(all_entrances)} 個場景入口（RANGER.GRP 原版座標）。',
+            f'完整場景（tile+NPC）：{", ".join(str(s) for s in full_scene_ids if s in scenes)}；其餘為佔位場景。',
+            f'Portals：世界→場景（原版入口位置）＋場景→世界（返回入口）。',
+            f'每張完整地圖有獨立 projected map（{len(projected_maps)} 個渲染層）。',
             '3D 模型暫擱；事件未接入。',
         ],
         'provenance': {
-            'converterVersion': '0.1.0', 'confidence': 'Community Implementation',
+            'converterVersion': '0.2.0', 'confidence': 'Community Implementation',
             'worldEntry': list(world['entry']),
-            'scenes': {str(sid): {'name': scenes[sid]['name'], 'entry': list(scenes[sid]['entry'])} for sid in scene_ids},
+            'fullScenes': {str(sid): {'name': scenes[sid]['name'], 'entry': list(scenes[sid]['entry'])} for sid in full_scene_ids if sid in scenes},
+            'totalSceneEntrances': len(all_entrances),
             'sources': [
                 {'sourceFile': n, 'sha256': sha(data[n]), 'byteLength': len(data[n])}
                 for n in ['EARTH.002', 'SURFACE.002', 'BUILDING.002', 'BUILDX.002', 'BUILDY.002',
                           'MMAP.IDX', 'MMAP.GRP', 'MMAP.COL', 'RANGER.IDX', 'RANGER.GRP']
             ] + [
                 {'sourceFile': 'ALLSIN.GRP', 'sha256': sha((root / 'ALLSIN.GRP').read_bytes()), 'byteLength': (root / 'ALLSIN.GRP').stat().st_size},
+                {'sourceFile': 'ALLDEF.GRP', 'sha256': sha((root / 'ALLDEF.GRP').read_bytes()), 'byteLength': (root / 'ALLDEF.GRP').stat().st_size},
             ] + [
                 {'sourceFile': f'SDX{sid:03d}', 'sha256': sha(scenes[sid]['sdx']), 'byteLength': len(scenes[sid]['sdx'])}
-                for sid in scene_ids
+                for sid in full_scene_ids if sid in scenes
             ] + [
                 {'sourceFile': f'SMP{sid:03d}', 'sha256': sha(scenes[sid]['smp']), 'byteLength': len(scenes[sid]['smp'])}
-                for sid in scene_ids
+                for sid in full_scene_ids if sid in scenes
             ],
             'worldImages': len(world['images']),
-            'sceneImages': {str(sid): len(scenes[sid]['images']) for sid in scene_ids},
+            'sceneImages': {str(sid): len(scenes[sid]['images']) for sid in full_scene_ids if sid in scenes},
         },
     }
 
@@ -350,7 +419,8 @@ def main():
     print(json.dumps({
         'destination': str(target.resolve()),
         'worldImages': len(world['images']),
-        'sceneIds': scene_ids,
+        'fullSceneIds': full_scene_ids,
+        'totalSceneEntrances': len(all_entrances),
         'portals': len(maps[0]['portals']),
         'bytes': len(serialized),
     }))
