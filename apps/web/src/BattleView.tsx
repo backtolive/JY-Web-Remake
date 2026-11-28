@@ -5,7 +5,7 @@ import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import type { BattleGridState, BattleAction, BattleUnit } from '@jy/game-core';
 import {
   createBattleGrid, executeBattleAction, resolveEnemyPhase,
-  getAvailableActions, serializeBattleState, deserializeBattleState, isInRange,
+  getAvailableActions, serializeBattleState, deserializeBattleState, isInRange, isWaterTile,
 } from '@jy/game-core';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
@@ -85,38 +85,78 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       defending: false,
     }));
 
-    try {
-      const grid = createBattleGrid({
-        playerUnits, enemyUnits,
-        ground: ground ?? undefined,
-        building: building ?? undefined,
-      });
-      setBattle(grid);
+    // Terrain blocking check (mirrors engine: water ground tiles + building > 0)
+    const isBlockedCell = (x: number, y: number): boolean => {
+      if (x < 0 || x >= 64 || y < 0 || y >= 64) return true;
+      const idx = y * 64 + x;
+      const g = ground?.[idx];
+      if (g !== undefined && isWaterTile(g)) return true;
+      const b = building?.[idx];
+      return b !== undefined && b > 0;
+    };
+    /** Nudge any unit that spawns on an obstacle to the nearest free cell. */
+    const nudgeSpawns = () => {
+      const occupied = new Set<string>();
+      for (const u of [...playerUnits, ...enemyUnits]) {
+        if (!isBlockedCell(u.x, u.y)) { occupied.add(`${u.x},${u.y}`); continue; }
+        for (let r = 1; r < 12; r++) {
+          let found = false;
+          for (let dx = -r; dx <= r && !found; dx++) {
+            for (let dy = -r; dy <= r; dy++) {
+              const cx = u.x + dx, cy = u.y + dy;
+              if (isBlockedCell(cx, cy) || occupied.has(`${cx},${cy}`)) continue;
+              u.x = cx; u.y = cy;
+              occupied.add(`${cx},${cy}`);
+              found = true;
+              break;
+            }
+          }
+          if (found) break;
+        }
+      }
+    };
+    const centerViewport = () => {
       // Center viewport between player and nearest enemy for engagement
-      const nearest = enemyUnits.reduce((best, e) => {
+      const allEnemies = enemyUnits;
+      const nearest = allEnemies.reduce((best, e) => {
         const d = Math.abs(e.x - px) + Math.abs(e.y - py);
         const bd = Math.abs(best.x - px) + Math.abs(best.y - py);
         return d < bd ? e : best;
-      }, enemyUnits[0]!);
+      }, allEnemies[0]!);
       const dist = Math.abs(nearest.x - px) + Math.abs(nearest.y - py);
       const cx = dist <= 24 ? Math.round((px + nearest.x) / 2) : px;
       const cy = dist <= 24 ? Math.round((py + nearest.y) / 2) : py;
       setViewX(Math.max(0, Math.min(64 - VIEW_W, cx - Math.floor(VIEW_W / 2))));
       setViewY(Math.max(0, Math.min(64 - VIEW_H, cy - Math.floor(VIEW_H / 2))));
+    };
+
+    try {
+      let grid: BattleGridState;
+      try {
+        grid = createBattleGrid({
+          playerUnits, enemyUnits,
+          ground: ground ?? undefined,
+          building: building ?? undefined,
+        });
+      } catch (e) {
+        // Spawn position on a terrain obstacle: nudge and retry
+        if (e instanceof Error && e.message.startsWith('BATTLE_POS_ON_OBSTACLE')) {
+          nudgeSpawns();
+          grid = createBattleGrid({
+            playerUnits, enemyUnits,
+            ground: ground ?? undefined,
+            building: building ?? undefined,
+          });
+        } else throw e;
+      }
+      setBattle(grid);
+      centerViewport();
     } catch {
       // Fallback: no terrain
+      nudgeSpawns();
       const grid = createBattleGrid({ playerUnits, enemyUnits });
       setBattle(grid);
-      const nearest = enemyUnits.reduce((best, e) => {
-        const d = Math.abs(e.x - px) + Math.abs(e.y - py);
-        const bd = Math.abs(best.x - px) + Math.abs(best.y - py);
-        return d < bd ? e : best;
-      }, enemyUnits[0]!);
-      const dist = Math.abs(nearest.x - px) + Math.abs(nearest.y - py);
-      const cx = dist <= 24 ? Math.round((px + nearest.x) / 2) : px;
-      const cy = dist <= 24 ? Math.round((py + nearest.y) / 2) : py;
-      setViewX(Math.max(0, Math.min(64 - VIEW_W, cx - Math.floor(VIEW_W / 2))));
-      setViewY(Math.max(0, Math.min(64 - VIEW_H, cy - Math.floor(VIEW_H / 2))));
+      centerViewport();
     }
   }, []);
 

@@ -1,6 +1,17 @@
 # 進度 — 2026-11-29
 
-## 2026-11-29：場景快轉卡片顯示修正＋戰鬥武功接入（最新）
+## 2026-11-29：ALLSIN.GRP 戰鬥地形接入（最新）
+
+Phase: Phase 5 戰鬥子系統＋Phase 7 apps/web。Status: **場景地形（ALLSIN.GRP 地表水格＋建築層）流入格子戰鬥；水格/建築格不可通行；單位出生點自動避障**
+- Completed Tasks: `App.tsx` 新增 `battleTerrain` useMemo（從當前場景 projected map 提取 ground/building 層，Uint16→Int16，僅 64×64 場景地圖）＋`sceneTerrain` prop 傳給 `OriginalEventsPreview`；`original-events-preview.tsx` 兩個 BattleView（測試戰鬥＋事件戰鬥流）皆傳 `ground`/`building`；`BattleView` 新增出生點 nudge（`BATTLE_POS_ON_OBSTACLE` 時螺旋搜尋最近自由格重試，仍失敗才 fallback 無地形）；5 個新單元測試（isWaterTile 水格分類、水格障礙、建築格障礙、移動阻擋、出生點驗證）。
+- Files Changed: `apps/web/src/App.tsx`、`apps/web/src/BattleView.tsx`、`apps/web/src/original-events-preview.tsx`、`tests/unit/battle-grid.test.mjs`、docs。
+- Tests Executed: 單元 191/191（concurrency=2）；web typecheck；schema:check；web build；瀏覽器 E2E（場景 53 擂鼓山＋場景 70 主角的家）。
+- Test Results: 全通過。E2E：場景 53（2041 建築格）170 障礙格顯示於視口、單位出生於自由格、移動/敵 AI 皆避障（雙方被建築牆擋住繞圈＝地形生效）；場景 70（339 建築格）4 回合內接近並攻擊，日志「R4 主角 使用 掌法 攻擊 測試敵人，造成 12 傷害」（±20% 內）。
+- Research Findings: 5 個完整場景地形分布——場景 1：162 水格＋1939 建築格；場景 53：0 水格＋2041 建築格；場景 55：0＋768；場景 63：1506 水格＋908 建築格；場景 70：0＋339。水格判定依 `kys_battle.pas` SeekPath2（tileId=|value|/2，範圍 [179,190] [224,232] [662,674]＋singleton 261/511）。
+- Known Limitations: 貪心 AI 在地形兩側可能繞圈（非地形 bug，需 pathfinding 改善）；WAR.STA 出生位置與 ALLSIN 地形可能衝突（nudge 處理）；戰鬥地形與原版 FIGHT*.GRP 格線可能不同（ALLSIN 為場景層，FIGHT 為戰鬥專用層，未解碼）。
+- Next Recommended Tasks: ① 敵 AI pathfinding（A* 或 BFS 替代貪心）；② Pascal `CalHurtValue` 傷害公式對照；③ 從世界入口可達性增加完整場景；④ 武功 MP 成本；⑤ 戰鬥動畫。
+
+## 2026-11-29：場景快轉卡片顯示修正＋戰鬥武功接入
 
 Phase: Phase 7 apps/web 可操作切片＋Phase 5 戰鬥子系統。Status: **場景快轉卡片可見可用（3 個完整場景、原名稱顯示）；戰鬥武功選擇 UI 接入（傷害/範圍來自 RANGER.GRP 武功表，依玩家等級取級）**
 - Completed Tasks: 場景快轉從預設關閉的 `<details class="content-settings">`（「內容與測試設定」）移出為獨立 `side-card scene-teleport`；`styles.css` 的 `@media(max-width:1000px)` 規則加 `:not(.scene-teleport)` 例外（原本該斷點隱藏所有非 content-settings 卡片）；瀏覽器驗證（3 按鈕、名稱顯示、點擊傳送至擂鼓山、當前場景按鈕 disabled）。戰鬥武功：`BattleView` 新增武功選擇 UI（`bv-arts`，顯示傷害/範圍、最傷者為預設）；`original-events-preview.tsx` 武功傷害/範圍改依玩家等級（`roleAttributes.level`）從內容包 `martialArts`（RANGER.GRP 93 武功 × 10 級表）取級，取傷最高前 5 項；攻擊目標高亮以**所選武功射程**判定（`isInRange`）；格線 cell 加 `data-x`/`data-y` 屬性（自動化與可及性）。

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createGame, dispatch, dispatchUnifiedWorld, migrateLegacySave, resolveContent,
   resolveControlledEventContent, restoreSave, restoreUnifiedSession, serializeSave,
   serializeUnifiedSession, validatePackageSchema, createUnifiedSession, enterUnifiedControlled,
@@ -495,6 +495,18 @@ export default function App(){
   const atSceneSlot=originalEvents&&session?SCENE_SLOT_POSITIONS[`${session.state.mapId}/${session.state.x}/${session.state.y}`]??null:null;
   const carriedItems=state&&content?Object.entries(state.inventory).filter(([id,count])=>count>0&&content.items[id]):[];
   const activeItemId=carriedItems?.some(([id])=>id===selectedItem)?selectedItem:carriedItems?.[0]?.[0]??'';
+  // Battle terrain from the current scene's projected map (ALLSIN.GRP ground + building layers).
+  // Only 64×64 scene maps carry battle terrain; the 480×480 world map does not.
+  const battleTerrain=useMemo(()=>{
+    if(!session)return undefined;
+    const pm=projectedMaps[session.state.mapId];
+    if(!pm||pm.width!==64||pm.height!==64)return undefined;
+    const groundLayer=pm.layers.find(l=>l.projection==='ground');
+    const buildingLayer=pm.layers.find(l=>l.projection==='billboard');
+    if(!groundLayer||!buildingLayer)return undefined;
+    const toInt16=(values:Uint16Array)=>Array.from(new Int16Array(values.buffer,values.byteOffset,values.length));
+    return {ground:toInt16(groundLayer.values),building:toInt16(buildingLayer.values)};
+  },[session?.state.mapId,projectedMaps]);
   return <div className="app-shell">
     <header className="topbar"><a className="brand" href="./" aria-label="江湖初行首頁"><span className="brand-seal">俠</span><span>江湖初行<small>A WUXIA JOURNEY</small></span></a><div className="top-meta"><span className="live-indicator"/>場景試玩<span className="version">MVP 01</span></div></header>
     <main>
@@ -513,7 +525,7 @@ export default function App(){
               onClose={(next,bound)=>{const current=sessionRef.current;if(current){const pair={host:current.content,controlled:bound};availableUnifiedRef.current=pair;applyUnified({content:pair,state:next});apply({...current,state:next.game});}
                 controlledDemoRef.current=false;setControlledDemo(false);setControlledLocation(null);}}
               onLocation={setControlledLocation}/>}
-            {showOriginalEvents&&originalEvents&&<OriginalEventsPreview content={originalEvents} targetEventId={originalEventsTargetRef.current??undefined} initialState={originalEventStateRef.current??undefined} onStateChange={s=>{originalEventStateRef.current=s;if(s){const scene=s.decision.values['original.jy:scene/current'];if(typeof scene==='number')setCurrentOriginalScene(scene);}}} onClose={()=>{originalEventsTargetRef.current=null;originalEventStateRef.current=null;setShowOriginalEvents(false);}}/>}
+            {showOriginalEvents&&originalEvents&&<OriginalEventsPreview content={originalEvents} targetEventId={originalEventsTargetRef.current??undefined} initialState={originalEventStateRef.current??undefined} sceneTerrain={battleTerrain} onStateChange={s=>{originalEventStateRef.current=s;if(s){const scene=s.decision.values['original.jy:scene/current'];if(typeof scene==='number')setCurrentOriginalScene(scene);}}} onClose={()=>{originalEventsTargetRef.current=null;originalEventStateRef.current=null;setShowOriginalEvents(false);}}/>}
             <div className="game-hud"><button aria-pressed={gamePanel==='map'} onClick={()=>setGamePanel(gamePanel==='map'?null:'map')}>地圖</button><button aria-pressed={gamePanel==='inventory'} disabled={controlledDemo} onClick={()=>setGamePanel(gamePanel==='inventory'?null:'inventory')}>行囊 {carriedItems?.length?`· ${carriedItems.length}`:''}</button><button aria-pressed={gamePanel==='save'} onClick={()=>setGamePanel(gamePanel==='save'?null:'save')}>存檔</button>{originalEvents&&<button aria-pressed={showOriginalEvents} onClick={()=>{setGamePanel(null);setShowOriginalEvents(!showOriginalEvents);}}>測試</button>}{originalEventsBound&&!controlledDemo&&<button aria-pressed={gamePanel==='sceneSlot'} onClick={()=>setGamePanel(gamePanel==='sceneSlot'?null:'sceneSlot')}>NPC</button>}{currentOriginalScene!==null&&<span className="scene-indicator" aria-label="目前原版場景">場景 {currentOriginalScene}</span>}</div>
             {gamePanel==='map'&&map&&displayState&&<section className="game-overlay map-overlay" aria-label="行跡地圖"><h3>行跡</h3><MiniMap map={map} state={displayState} view={cameraView}/><p>X {displayState.x} · Y {displayState.y}</p></section>}
             {gamePanel==='inventory'&&<section className="game-overlay inventory-overlay" aria-label="行囊"><h3>行囊</h3>{carriedItems?.length?<><ul className="game-inventory-list">{carriedItems.map(([id,count])=><li key={id}><button aria-pressed={activeItemId===id} onClick={()=>setSelectedItem(id)}>{content?.items[id]?.name.replace(/^Mock /,'')}<b>× {count}</b></button></li>)}</ul><article className="item-description"><h4>{content?.items[activeItemId]?.name.replace(/^Mock /,'')??'選擇一件道具'}</h4><p>{content?.items[activeItemId]?.description??'此道具尚無說明。'}</p></article></>:<p className="muted">行囊目前是空的。</p>}{originalEvents&&<button className="wide" onClick={()=>{setGamePanel(null);setShowOriginalEvents(true);}}>開啟測試面板</button>}<button className="overlay-close" onClick={()=>setGamePanel(null)}>收起</button></section>}

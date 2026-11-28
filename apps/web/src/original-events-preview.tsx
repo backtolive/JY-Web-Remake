@@ -10,9 +10,10 @@ import './original-events-preview.css';
 /** Local read-only browser for the generated original.jy.events controlled-event package.
  * It runs the standalone controlled-event runtime in an isolated state, so it never touches
  * the main game session. Battles resolve to a chosen mock outcome; there is no battle math yet. */
-export function OriginalEventsPreview({ content, targetEventId, initialState, onStateChange, onClose }:
+export function OriginalEventsPreview({ content, targetEventId, initialState, onStateChange, onClose, sceneTerrain }:
   { content: ResolvedControlledEventContent; targetEventId?: string;
-    initialState?: ControlledEventState; onStateChange?: (state: ControlledEventState | null) => void; onClose: () => void }) {
+    initialState?: ControlledEventState; onStateChange?: (state: ControlledEventState | null) => void; onClose: () => void;
+    sceneTerrain?: { ground: number[]; building: number[] } }) {
   const events = useMemo(() => Object.keys(content.data.events).sort((a, b) =>
     (Number(a.split('/').pop() ?? 0) || 0) - (Number(b.split('/').pop() ?? 0) || 0)), [content]);
   const [filter, setFilter] = useState('');
@@ -284,6 +285,8 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
           { id: 'art-1', name: '劍法', damage: 8, range: 2 },
           { id: 'art-2', name: '掌法', damage: 10, range: 1 },
         ]}
+        ground={sceneTerrain?.ground}
+        building={sceneTerrain?.building}
         onResult={(outcome) => { setTestBattle(false); setMessage(`戰鬥結果：${outcome}`); }}
       />
     </div>}
@@ -320,6 +323,8 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
             encounter={enemy}
             player={{ name: `角色${hostRole}`, hp: playerHp, mp: playerMp, attack: playerAttack, defense: playerDefense, speed: playerSpeed }}
             playerArts={arts.length > 0 ? arts : [{ id: 'basic', name: '普通攻擊', damage: Math.floor(playerAttack / 2), range: 1 }]}
+            ground={sceneTerrain?.ground}
+            building={sceneTerrain?.building}
             onResult={(outcome) => resolve({ schemaVersion: 1, requestId: pending.requestId, kind: 'battle', outcome })}
           />;
         }

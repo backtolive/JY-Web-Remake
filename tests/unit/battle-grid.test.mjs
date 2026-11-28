@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBattleGrid, executeBattleAction, getAvailableActions,
-  tileDistance, isInRange, getLivingUnits, isValidPosition,
+  tileDistance, isInRange, getLivingUnits, isValidPosition, isWaterTile,
   enemyAIAction, resolveEnemyPhase, serializeBattleState, deserializeBattleState,
 } from '../../packages/game-core/src/battle-grid.ts';
 
@@ -316,6 +316,76 @@ describe('battle-grid', () => {
       assert.equal(state.outcome, 'victory');
       assert.ok(state.log.length > 0);
     });
+  });
+});
+
+describe('battle-grid terrain (ALLSIN.GRP ground/building layers)', () => {
+  const W = 64;
+  const blank = () => new Array(W * 64).fill(0);
+
+  it('isWaterTile classifies water tile IDs (kys_battle.pas SeekPath2 ranges)', () => {
+    // tileId = |value| / 2; water ranges [179,190] [224,232] [662,674]; singletons 261, 511
+    assert.equal(isWaterTile(179 * 2), true);
+    assert.equal(isWaterTile(-190 * 2), true);
+    assert.equal(isWaterTile(224 * 2), true);
+    assert.equal(isWaterTile(232 * 2), true);
+    assert.equal(isWaterTile(662 * 2), true);
+    assert.equal(isWaterTile(674 * 2), true);
+    assert.equal(isWaterTile(261 * 2), true);
+    assert.equal(isWaterTile(511 * 2), true);
+    assert.equal(isWaterTile(178 * 2), false);
+    assert.equal(isWaterTile(191 * 2), false);
+    assert.equal(isWaterTile(233 * 2), false);
+    assert.equal(isWaterTile(100 * 2), false);
+    assert.equal(isWaterTile(0), false);
+  });
+
+  it('ground water tiles become impassable obstacles', () => {
+    const ground = blank();
+    ground[2 * W + 4] = 179 * 2; // (4,2) water
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 8, y: 2 })],
+      ground,
+    });
+    assert.ok(state.obstacles.has('4,2'));
+    assert.ok(!state.obstacles.has('3,2'));
+  });
+
+  it('building tiles (>0) become impassable obstacles', () => {
+    const building = blank();
+    building[3 * W + 6] = 20; // (6,3)
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 4, y: 3 })],
+      enemyUnits: [makeEnemy({ x: 9, y: 3 })],
+      building,
+    });
+    assert.ok(state.obstacles.has('6,3'));
+    assert.ok(!state.obstacles.has('5,3'));
+  });
+
+  it('units cannot move onto water tiles', () => {
+    const ground = blank();
+    ground[2 * W + 3] = 224 * 2; // (3,2) water, adjacent to player at (2,2)
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 10, y: 10 })],
+      ground,
+    });
+    const actions = getAvailableActions(state, 'p1');
+    const moves = actions.filter(a => a.type === 'move');
+    assert.ok(!moves.some(a => 2 + a.dx === 3 && 2 + a.dy === 2), 'no move onto water');
+    assert.ok(moves.some(a => 2 + a.dx === 2 && 2 + a.dy === 1), 'other directions still available');
+  });
+
+  it('rejects spawn on a terrain obstacle', () => {
+    const building = blank();
+    building[2 * W + 2] = 5; // (2,2)
+    assert.throws(() => createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 8, y: 8 })],
+      building,
+    }), /OBSTACLE/);
   });
 });
 
