@@ -1,0 +1,250 @@
+/** Grid-based battle view (Community Implementation).
+ * Renders a viewport of the 64×64 battle grid with units, terrain,
+ * and action controls. Uses the battle-grid.ts engine for combat resolution. */
+import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import type { BattleGridState, BattleAction, BattleUnit } from '@jy/game-core';
+import {
+  createBattleGrid, executeBattleAction, resolveEnemyPhase,
+  getAvailableActions, serializeBattleState, deserializeBattleState,
+} from '@jy/game-core';
+
+// ─── Props ───────────────────────────────────────────────────────────────────
+
+export interface BattleViewProps {
+  /** Encounter data from the content package */
+  encounter: { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number };
+  /** Player stats from roleAttributes */
+  player: { name: string; hp: number; mp: number; attack: number; defense: number; speed: number };
+  /** Player martial arts (from content package martialArts) */
+  playerArts: Array<{ id: string; name: string; damage: number; range: number }>;
+  /** Ground terrain (64×64 int16 from ALLSIN.GRP) */
+  ground?: number[];
+  /** Building terrain (64×64 int16 from ALLSIN.GRP) */
+  building?: number[];
+  /** Called when the battle ends with a result */
+  onResult: (outcome: 'victory' | 'defeat' | 'escape') => void;
+}
+
+// ─── Viewport constants ──────────────────────────────────────────────────────
+
+const VIEW_W = 16;
+const VIEW_H = 16;
+const CELL = 22; // px per cell
+
+// ─── Component ───────────────────────────────────────────────────────────────
+
+export function BattleView({ encounter, player, playerArts, ground, building, onResult }: BattleViewProps) {
+  const [battle, setBattle] = useState<BattleGridState | null>(null);
+  const [viewX, setViewX] = useState(0);
+  const [viewY, setViewY] = useState(0);
+  const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+
+  // Initialize battle grid
+  useEffect(() => {
+    const playerUnits: Omit<BattleUnit, 'hasActed'>[] = [{
+      id: 'player-0', name: player.name,
+      hp: player.hp, maxHp: player.hp,
+      mp: player.mp, maxMp: player.mp,
+      attack: player.attack, defense: player.defense, speed: player.speed,
+      x: 8, y: 28, isPlayer: true,
+      arts: playerArts.map(a => ({ id: a.id, name: a.name, damage: a.damage, range: a.range })),
+      defending: false,
+    }];
+
+    const enemyUnits: Omit<BattleUnit, 'hasActed'>[] = [{
+      id: 'enemy-0', name: encounter.enemyName,
+      hp: encounter.enemyHp, maxHp: encounter.enemyHp,
+      mp: 0, maxMp: 0,
+      attack: encounter.enemyAttack, defense: encounter.enemyDefense, speed: 10,
+      x: 55, y: 35, isPlayer: false,
+      arts: [{ id: 'enemy-attack', name: '普通攻擊', damage: Math.floor(encounter.enemyAttack / 2), range: 1 }],
+      defending: false,
+    }];
+
+    try {
+      const grid = createBattleGrid({
+        playerUnits, enemyUnits,
+        ground: ground ?? undefined,
+        building: building ?? undefined,
+      });
+      setBattle(grid);
+      // Center viewport on player
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, playerUnits[0]!.x - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, playerUnits[0]!.y - Math.floor(VIEW_H / 2))));
+    } catch {
+      // Fallback: no terrain
+      const grid = createBattleGrid({ playerUnits, enemyUnits });
+      setBattle(grid);
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, playerUnits[0]!.x - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, playerUnits[0]!.y - Math.floor(VIEW_H / 2))));
+    }
+  }, []);
+
+  // Center on active unit when it changes
+  useEffect(() => {
+    if (!battle) return;
+    const unit = battle.units[battle.currentUnitIndex];
+    if (!unit) return;
+    setViewX(Math.max(0, Math.min(64 - VIEW_W, unit.x - Math.floor(VIEW_W / 2))));
+    setViewY(Math.max(0, Math.min(64 - VIEW_H, unit.y - Math.floor(VIEW_H / 2))));
+  }, [battle?.currentUnitIndex, battle?.phase]);
+
+  // Auto-scroll log
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [battle?.log.length]);
+
+  // Execute an action
+  const doAction = useCallback((action: BattleAction) => {
+    setBattle(prev => {
+      if (!prev) return prev;
+      let next = executeBattleAction(prev, action);
+      // If enemy phase, auto-resolve
+      if (next.outcome === 'ongoing' && next.phase === 'enemy-phase') {
+        next = resolveEnemyPhase(next);
+      }
+      return next;
+    });
+  }, []);
+
+  // Click on a cell
+  const onCellClick = useCallback((gridX: number, gridY: number) => {
+    if (!battle || battle.outcome !== 'ongoing') return;
+    if (battle.phase !== 'player-phase') return;
+    const activeUnit = battle.units[battle.currentUnitIndex];
+    if (!activeUnit || !activeUnit.isPlayer) return;
+
+    // Check if clicking on an enemy in range → attack
+    const target = battle.units.find(u => u.x === gridX && u.y === gridY && u.hp > 0 && !u.isPlayer);
+    if (target) {
+      const actions = getAvailableActions(battle, activeUnit.id);
+      const attack = actions.find(a => a.type === 'attack' && a.targetId === target.id);
+      if (attack) { doAction(attack); return; }
+    }
+
+    // Check if clicking a valid move target
+    const actions = getAvailableActions(battle, activeUnit.id);
+    const move = actions.find(a => a.type === 'move' &&
+      (activeUnit.x + a.dx === gridX && activeUnit.y + a.dy === gridY));
+    if (move) { doAction(move); return; }
+  }, [battle, doAction]);
+
+  if (!battle) return <div className="bv-loading">戰鬥載入中…</div>;
+
+  const activeUnit = battle.units[battle.currentUnitIndex];
+  const actions = battle.phase === 'player-phase' && activeUnit?.isPlayer
+    ? getAvailableActions(battle, activeUnit.id) : [];
+
+  // Build lookup maps for rendering
+  const unitAt = new Map<string, BattleUnit>();
+  for (const u of battle.units) {
+    if (u.hp > 0) unitAt.set(`${u.x},${u.y}`, u);
+  }
+  const moveTargets = new Set<string>();
+  const attackTargets = new Set<string>();
+  for (const a of actions) {
+    if (a.type === 'move') moveTargets.add(`${activeUnit!.x + a.dx},${activeUnit!.y + a.dy}`);
+    if (a.type === 'attack') {
+      const t = battle.units.find(u => u.id === a.targetId);
+      if (t) attackTargets.add(`${t.x},${t.y}`);
+    }
+  }
+
+  // Render viewport cells
+  const cells: ReactNode[] = [];
+  for (let vy = 0; vy < VIEW_H; vy++) {
+    for (let vx = 0; vx < VIEW_W; vx++) {
+      const gx = viewX + vx;
+      const gy = viewY + vy;
+      if (gx < 0 || gx >= 64 || gy < 0 || gy >= 64) {
+        cells.push(<div key={`${vx},${vy}`} className="bv-cell bv-cell-out" />);
+        continue;
+      }
+      const key = `${gx},${gy}`;
+      const unit = unitAt.get(key);
+      const isObstacle = battle.obstacles.has(key);
+      const isMoveTarget = moveTargets.has(key);
+      const isAttackTarget = attackTargets.has(key);
+      const isActive = unit?.id === activeUnit?.id;
+      const isHover = hoverCell?.x === gx && hoverCell?.y === gy;
+
+      let cls = 'bv-cell';
+      if (isObstacle && !unit) cls += ' bv-cell-obstacle';
+      if (isMoveTarget) cls += ' bv-cell-move';
+      if (isAttackTarget) cls += ' bv-cell-attack';
+      if (isHover) cls += ' bv-cell-hover';
+
+      cells.push(
+        <div key={key} className={cls}
+          onClick={() => onCellClick(gx, gy)}
+          onMouseEnter={() => setHoverCell({ x: gx, y: gy })}
+          onMouseLeave={() => setHoverCell(null)}
+        >
+          {unit && (
+            <div className={`bv-unit bv-unit-${unit.isPlayer ? 'player' : 'enemy'}${isActive ? ' bv-unit-active' : ''}`}>
+              <span className="bv-unit-name">{unit.name.slice(0, 4)}</span>
+              <div className="bv-hp-bar"><div className="bv-hp-fill" style={{ width: `${(unit.hp / unit.maxHp) * 100}%` }} /></div>
+            </div>
+          )}
+        </div>
+      );
+    }
+  }
+
+  const outcomeText = battle.outcome === 'victory' ? '勝利！' :
+    battle.outcome === 'defeat' ? '失敗…' :
+    battle.outcome === 'fled' ? '成功撤退' : '';
+
+  return (
+    <div className="bv-container">
+      <div className="bv-header">
+        <span className="bv-round">回合 {battle.round}</span>
+        <span className={`bv-phase bv-phase-${battle.phase}`}>
+          {battle.phase === 'player-phase' ? '我方行動' : '敵方行動'}
+        </span>
+        {activeUnit && battle.outcome === 'ongoing' && (
+          <span className="bv-actor">
+            行動：{activeUnit.name}（HP {activeUnit.hp}/{activeUnit.maxHp}）
+          </span>
+        )}
+      </div>
+
+      <div className="bv-grid" style={{ gridTemplateColumns: `repeat(${VIEW_W}, ${CELL}px)` }}>
+        {cells}
+      </div>
+
+      <div className="bv-controls">
+        {battle.outcome === 'ongoing' && battle.phase === 'player-phase' && activeUnit?.isPlayer && (
+          <>
+            <div className="bv-actions">
+              {actions.filter(a => a.type === 'defend').map(a => (
+                <button key="defend" className="bv-btn" onClick={() => doAction(a)}>🛡️ 防禦</button>
+              ))}
+              {actions.filter(a => a.type === 'flee').map(a => (
+                <button key="flee" className="bv-btn bv-btn-flee" onClick={() => doAction(a)}>🏃 撤退</button>
+              ))}
+            </div>
+            <p className="bv-hint">點擊綠色格移動 · 點擊紅色敵人攻擊</p>
+          </>
+        )}
+        {battle.outcome !== 'ongoing' && (
+          <div className="bv-result">
+            <p className="bv-result-text">{outcomeText}</p>
+            <button className="bv-btn bv-btn-primary" onClick={() => onResult(
+              battle.outcome === 'victory' ? 'victory' : battle.outcome === 'defeat' ? 'defeat' : 'escape'
+            )}>繼續</button>
+          </div>
+        )}
+      </div>
+
+      <div className="bv-log" ref={logRef}>
+        {battle.log.slice(-20).map((entry, i) => (
+          <div key={i} className={`bv-log-entry bv-log-${entry.action}`}>
+            <span className="bv-log-round">R{entry.round}</span> {entry.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

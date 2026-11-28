@@ -3,6 +3,7 @@ import { createControlledEventState, dispatchControlledEvent,
   resolveBattle, resolveBattleDetail, restoreControlledEventSave, serializeControlledEventSave } from '@jy/game-core';
 import type { ControlledEventAction, ControlledEventState, ControlledResult, DecisionChange,
   ResolvedControlledEventContent } from '@jy/game-core';
+import { BattleView } from './BattleView';
 import './original-events-preview.css';
 
 /** Local read-only browser for the generated original.jy.events controlled-event package.
@@ -20,6 +21,7 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
   const [hostSlot, setHostSlot] = useState('0');
   const [sceneId, setSceneId] = useState('');
   const [slotId, setSlotId] = useState('');
+  const [testBattle, setTestBattle] = useState(false);
   const [state, setState] = useState<ControlledEventState | null>(initialState ?? null);
   const [changes, setChanges] = useState<DecisionChange[]>([]);
   const [error, setError] = useState('');
@@ -241,6 +243,7 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
         {useItemId && <ItemDetailPanel id={useItemId} content={content} iconUrl={iconUrls?.get(`${content.identity.id}:item/${useItemId}`)} />}
       </>}
       <button className="primary" disabled={!eventId} onClick={() => start(eventId)}>開始事件</button>
+      <button onClick={() => setTestBattle(true)}>測試戰鬥（Grid）</button>
       <button disabled={!useItemId} onClick={useItem}>使用物品</button>
       <button disabled={!useItemId} onClick={() => equipPractice('EQUIP')}>裝備</button>
       <button disabled={!useItemId} onClick={() => equipPractice('PRACTICE')}>修煉</button>
@@ -263,6 +266,19 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
       </div>}
       <ItemCatalog content={content} iconUrls={iconUrls} selectedId={useItemId} onSelect={setUseItemId} />
     </div>}
+    {testBattle && <div className="oe-battle">
+      <p><b>格子制戰鬥測試</b>（Community Implementation）</p>
+      <BattleView
+        encounter={{ enemyName: '測試敵人', enemyHp: 80, enemyAttack: 15, enemyDefense: 8 }}
+        player={{ name: '主角', hp: 100, mp: 50, attack: 20, defense: 10, speed: 12 }}
+        playerArts={[
+          { id: 'art-0', name: '普通攻擊', damage: 5, range: 1 },
+          { id: 'art-1', name: '劍法', damage: 8, range: 2 },
+          { id: 'art-2', name: '掌法', damage: 10, range: 1 },
+        ]}
+        onResult={(outcome) => { setTestBattle(false); setMessage(`戰鬥結果：${outcome}`); }}
+      />
+    </div>}
     {state && <>
       <p className="oe-event">目前事件 <strong>{cursor ? cursor.eventId.split('/').pop() : '已結束'}</strong> · 步驟 {cursor ? cursor.pc : '—'}</p>
       {dialogue && <div className="oe-dialogue"><p><b>{dialogue.speaker}</b>：{dialogue.text}</p>
@@ -274,40 +290,33 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
         const enemy = content.data.battles?.[encounterId];
         const attrs = content.data.roleAttributes?.[hostRole];
         const playerHp = attrs?.currentHp ?? 100;
+        const playerMp = attrs?.currentMp ?? 50;
         const playerAttack = attrs?.attack ?? 20;
         const playerDefense = attrs?.aptitude ?? 10;
-        const detail = enemy
-          ? resolveBattleDetail({ hp: playerHp, attack: playerAttack, defense: playerDefense },
-              { hp: enemy.enemyHp, attack: enemy.enemyAttack, defense: enemy.enemyDefense })
-          : null;
+        const playerSpeed = attrs?.speed ?? 12;
+        // Extract player martial arts from content package
+        const arts = Object.entries(content.data.martialArts ?? {})
+          .map(([id, a]) => ({
+            id, name: a.name,
+            damage: a.damage[0] ?? 0,
+            range: a.range[0] ?? 1,
+          }))
+          .filter(a => a.damage > 0 || a.name === '普通攻擊')
+          .slice(0, 5);
+        if (enemy) {
+          return <BattleView
+            encounter={enemy}
+            player={{ name: `角色${hostRole}`, hp: playerHp, mp: playerMp, attack: playerAttack, defense: playerDefense, speed: playerSpeed }}
+            playerArts={arts.length > 0 ? arts : [{ id: 'basic', name: '普通攻擊', damage: Math.floor(playerAttack / 2), range: 1 }]}
+            onResult={(outcome) => resolve({ schemaVersion: 1, requestId: pending.requestId, kind: 'battle', outcome })}
+          />;
+        }
+        // Fallback: no encounter data
         return <div className="oe-battle">
           <p><b>戰鬥</b>（{encounterId.split('/').pop()}）</p>
-          {enemy ? <p className="oe-battle-stats">
-            敵人：{enemy.enemyName}（HP {enemy.enemyHp} / 攻 {enemy.enemyAttack} / 防 {enemy.enemyDefense}）
-            {' · '}玩家（角色 {hostRole}）：HP {playerHp} / 攻 {playerAttack} / 防 {playerDefense}
-          </p> : <p className="oe-note">無敵人資料，使用預設模擬。</p>}
-          {detail && <>
-            <p className="oe-battle-result">計算結果：<strong>{detail.outcome === 'victory' ? '勝利' : '失敗'}</strong>（{detail.totalRounds} 回合 · Community Implementation 公式）</p>
-            <details className="oe-battle-rounds" open={detail.totalRounds <= 10}>
-              <summary>回合明細（{detail.totalRounds} 回合）</summary>
-              <table className="oe-battle-rounds-table">
-                <thead><tr><th>回合</th><th>玩家傷害</th><th>敵人傷害</th><th>玩家 HP</th><th>敵人 HP</th></tr></thead>
-                <tbody>
-                  {detail.rounds.map(r => <tr key={r.round}>
-                    <th>{r.round}</th>
-                    <td>{r.playerDamage}</td>
-                    <td>{r.enemyDamage}</td>
-                    <td className={r.playerHpAfter === 0 ? 'oe-battle-hp-dead' : ''}>{r.playerHpAfter}</td>
-                    <td className={r.enemyHpAfter === 0 ? 'oe-battle-hp-dead' : ''}>{r.enemyHpAfter}</td>
-                  </tr>)}
-                </tbody>
-              </table>
-            </details>
-          </>}
+          <p className="oe-note">無敵人資料，使用預設模擬。</p>
           <div className="oe-battle-actions">
-            <button className="primary" onClick={() => resolve({ schemaVersion: 1, requestId: pending.requestId, kind: 'battle', outcome: detail?.outcome ?? 'victory' })}>
-              執行戰鬥（{detail?.outcome === 'victory' ? '勝利' : detail?.outcome === 'defeat' ? '失敗' : '模擬勝利'}）
-            </button>
+            <button className="primary" onClick={() => resolve({ schemaVersion: 1, requestId: pending.requestId, kind: 'battle', outcome: 'victory' })}>模擬勝利</button>
             <button onClick={() => resolve({ schemaVersion: 1, requestId: pending.requestId, kind: 'battle', outcome: 'escape' })}>撤退</button>
           </div>
         </div>;
