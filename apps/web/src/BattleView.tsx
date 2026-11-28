@@ -81,25 +81,57 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
         building: building ?? undefined,
       });
       setBattle(grid);
-      // Center viewport on player
-      setViewX(Math.max(0, Math.min(64 - VIEW_W, px - Math.floor(VIEW_W / 2))));
-      setViewY(Math.max(0, Math.min(64 - VIEW_H, py - Math.floor(VIEW_H / 2))));
+      // Center viewport between player and nearest enemy for engagement
+      const nearest = enemyUnits.reduce((best, e) => {
+        const d = Math.abs(e.x - px) + Math.abs(e.y - py);
+        const bd = Math.abs(best.x - px) + Math.abs(best.y - py);
+        return d < bd ? e : best;
+      }, enemyUnits[0]!);
+      const dist = Math.abs(nearest.x - px) + Math.abs(nearest.y - py);
+      const cx = dist <= 24 ? Math.round((px + nearest.x) / 2) : px;
+      const cy = dist <= 24 ? Math.round((py + nearest.y) / 2) : py;
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, cx - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, cy - Math.floor(VIEW_H / 2))));
     } catch {
       // Fallback: no terrain
       const grid = createBattleGrid({ playerUnits, enemyUnits });
       setBattle(grid);
-      setViewX(Math.max(0, Math.min(64 - VIEW_W, px - Math.floor(VIEW_W / 2))));
-      setViewY(Math.max(0, Math.min(64 - VIEW_H, py - Math.floor(VIEW_H / 2))));
+      const nearest = enemyUnits.reduce((best, e) => {
+        const d = Math.abs(e.x - px) + Math.abs(e.y - py);
+        const bd = Math.abs(best.x - px) + Math.abs(best.y - py);
+        return d < bd ? e : best;
+      }, enemyUnits[0]!);
+      const dist = Math.abs(nearest.x - px) + Math.abs(nearest.y - py);
+      const cx = dist <= 24 ? Math.round((px + nearest.x) / 2) : px;
+      const cy = dist <= 24 ? Math.round((py + nearest.y) / 2) : py;
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, cx - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, cy - Math.floor(VIEW_H / 2))));
     }
   }, []);
 
-  // Center on active unit when it changes
+  // Center on active unit, biased toward nearest enemy for engagement
   useEffect(() => {
     if (!battle) return;
     const unit = battle.units[battle.currentUnitIndex];
     if (!unit) return;
-    setViewX(Math.max(0, Math.min(64 - VIEW_W, unit.x - Math.floor(VIEW_W / 2))));
-    setViewY(Math.max(0, Math.min(64 - VIEW_H, unit.y - Math.floor(VIEW_H / 2))));
+    // Find nearest living enemy to bias the viewport
+    const enemies = battle.units.filter(u => !u.isPlayer && u.hp > 0);
+    let cx = unit.x, cy = unit.y;
+    if (enemies.length > 0) {
+      const nearest = enemies.reduce((best, e) => {
+        const d = Math.abs(e.x - unit.x) + Math.abs(e.y - unit.y);
+        const bd = Math.abs(best.x - unit.x) + Math.abs(best.y - unit.y);
+        return d < bd ? e : best;
+      });
+      // Bias toward enemy if within 24 tiles (viewport can show both)
+      const dist = Math.abs(nearest.x - unit.x) + Math.abs(nearest.y - unit.y);
+      if (dist <= 24) {
+        cx = Math.round((unit.x + nearest.x) / 2);
+        cy = Math.round((unit.y + nearest.y) / 2);
+      }
+    }
+    setViewX(Math.max(0, Math.min(64 - VIEW_W, cx - Math.floor(VIEW_W / 2))));
+    setViewY(Math.max(0, Math.min(64 - VIEW_H, cy - Math.floor(VIEW_H / 2))));
   }, [battle?.currentUnitIndex, battle?.phase]);
 
   // Auto-scroll log
