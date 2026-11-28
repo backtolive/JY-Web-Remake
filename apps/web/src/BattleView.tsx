@@ -52,12 +52,15 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       defending: false,
     }];
 
+    // Place enemy within viewport range (player at 8,28; viewport x:0-15, y:20-35)
+    const ex = 14;
+    const ey = 24;
     const enemyUnits: Omit<BattleUnit, 'hasActed'>[] = [{
       id: 'enemy-0', name: encounter.enemyName,
       hp: encounter.enemyHp, maxHp: encounter.enemyHp,
       mp: 0, maxMp: 0,
       attack: encounter.enemyAttack, defense: encounter.enemyDefense, speed: 10,
-      x: 55, y: 35, isPlayer: false,
+      x: ex, y: ey, isPlayer: false,
       arts: [{ id: 'enemy-attack', name: '普通攻擊', damage: Math.floor(encounter.enemyAttack / 2), range: 1 }],
       defending: false,
     }];
