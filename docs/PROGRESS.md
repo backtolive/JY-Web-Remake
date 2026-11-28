@@ -1,6 +1,26 @@
-# 進度 — 2026-11-28
+# 進度 — 2026-11-29
 
-## 2026-11-28：格子制戰鬥引擎（battle-grid.ts）（最新）
+## 2026-11-29：場景快轉卡片顯示修正＋戰鬥武功接入（最新）
+
+Phase: Phase 7 apps/web 可操作切片＋Phase 5 戰鬥子系統。Status: **場景快轉卡片可見可用（3 個完整場景、原名稱顯示）；戰鬥武功選擇 UI 接入（傷害/範圍來自 RANGER.GRP 武功表，依玩家等級取級）**
+- Completed Tasks: 場景快轉從預設關閉的 `<details class="content-settings">`（「內容與測試設定」）移出為獨立 `side-card scene-teleport`；`styles.css` 的 `@media(max-width:1000px)` 規則加 `:not(.scene-teleport)` 例外（原本該斷點隱藏所有非 content-settings 卡片）；瀏覽器驗證（3 按鈕、名稱顯示、點擊傳送至擂鼓山、當前場景按鈕 disabled）。戰鬥武功：`BattleView` 新增武功選擇 UI（`bv-arts`，顯示傷害/範圍、最傷者為預設）；`original-events-preview.tsx` 武功傷害/範圍改依玩家等級（`roleAttributes.level`）從內容包 `martialArts`（RANGER.GRP 93 武功 × 10 級表）取級，取傷最高前 5 項；攻擊目標高亮以**所選武功射程**判定（`isInRange`）；格線 cell 加 `data-x`/`data-y` 屬性（自動化與可及性）。
+- Files Changed: `apps/web/src/App.tsx`、`apps/web/src/BattleView.tsx`、`apps/web/src/styles.css`、`apps/web/src/original-events-preview.tsx`、`apps/web/src/original-events-preview.css`、docs。
+- Tests Executed: 單元 186/186（concurrency=2）；web typecheck；schema:check；web build；瀏覽器 E2E（測試戰鬥→武功選擇→移動逼近→攻擊→結果）。
+- Test Results: 全通過。E2E：武功選項（掌法 傷10 距1／劍法 傷8 距2／普通攻擊 傷5 距1），劍法射程 2 時遠敵不高亮，掌法（射程 1）鄰接時高亮；攻擊日志「R4 主角 使用 掌法 攻擊 測試敵人，造成 11 傷害」（基礎 10 ±20% → 8–12 內）。
+- Known Limitations: 戰鬥為 Community Implementation；武功 MP 消耗未建模；武功傷害/範圍為 RANGER.GRP 種子值（無事件寫武功傷害）；武功選擇跨回合保留（單角色時不隨階段重置）。
+- Next Recommended Tasks: ① ALLSIN.GRP 數據作為戰鬥地形（障礙）；② Pascal `CalHurtValue` 傷害公式對照；③ 從世界入口 (344,213) 可達性增加完整場景；④ 武功 MP 成本；⑤ 戰鬥動畫。
+
+## 2026-11-29：結合世界lazy load＋5 完整場景＋戰鬥 UI 全事件流
+
+Phase: Phase 7 apps/web 可操作切片＋Phase 5 戰鬥子系統。Status: **結合世界（79 portals＋NPC＋5 完整場景）按需載入；格子戰鬥 Web UI 接入完整事件流（對話→選項→格子戰鬥→勝利→事件續行）；戰鬥數據來自 WAR.STA**
+- Completed Tasks: `combine-world-scenes.py` 全場景結合包（完整場景 1/53/55/63/70，79 portals，ALLDEF 842 NPC）；世界檔＋每場景獨立檔（~200KB）lazy load（vite `__local-scene/` endpoint＋`sceneProjectedFiles` mapId→filename 映射，玩家入場才 fetch）；RANGER.GRP Section 2 場景記錄（52B×84）入口座標（世界入口 [10-11]、場景內 entry [14-15]），79 個有效入口（(0,0) 濾除）用於 portal 定位；bootstrap 優先序（combined world→world-only→Mock）；`CONTROLLED_HOST_LOCATION` 虛擬 map ID dummy maps；`CONTROLLED_HOST_ENCOUNTER_REFERENCE` 從事件提取 106 encounter ID；`BattleView.tsx` 格子戰鬥 UI（16×16 viewport of 64×64、單位標記＋HP 條、移動/攻擊/防禦/撤退、敵人 AI、回合系統、戰鬥日志、viewport 偏向最近存活敵 24 格內、每回合 3 格移動）；WAR.STA（186B×140）入內容包 `battles`（敵人位置＋多敵）；戰鬥傷害 ±20% 變異（Community Implementation）；DECISION_STATE 錯誤修復；戰鬥事件結構 `op:"invoke"`＋`command:{kind:"battle"}`；Vite `.fx` shader 404 middleware；事件包上限 16→32MB。
+- Files Changed: `apps/web/vite.config.ts`、`apps/web/src/App.tsx`、`apps/web/src/BattleView.tsx`（新）、`apps/web/src/original-events-preview.tsx`、`apps/web/src/styles.css`、`tools/extractor/combine-world-scenes.py`、`tools/extractor/convert_original_events_generic.mjs`、`packages/game-core/src/controlled-event.ts`、`tests/unit/battle-grid.test.mjs`、docs。
+- Tests Executed: 單元 186/186（concurrency=2）；root＋web typecheck；schema:check；web build；瀏覽器 E2E（對話→選項→格子戰鬥→勝利→事件續行原版戰鬥後對話）。
+- Test Results: 全通過。內容包 digest `18d68a15d8237aee`（1018 事件／200 物品／77 canEquip／842 sceneSlots／317 roleMagic／320 roleAttributes／320 roleCarriedItems／106 battles 含 WAR.STA／93 martialArts）。
+- Known Limitations: 戰鬥為 Community Implementation（非原版還原）；FIGHT*.GRP 地形未解碼；敵人屬性為佔位（WAR.STA 位置為 Original）；無戰鬥動畫；MOD 載入從入口重開；角色屬性為社群 TRole 偏移；lazy load 只在 127.0.0.1 本地預覽生效。
+- Next Recommended Tasks: 場景快轉卡片顯示（閉合 details 問題）；戰鬥武功選擇接入；ALLSIN.GRP 戰鬥地形；Pascal `CalHurtValue` 傷害公式。
+
+## 2026-11-28：格子制戰鬥引擎（battle-grid.ts）
 
 Phase: Phase 3 受控事件＋Phase 5 戰鬥子系統。Status: **格子制回合戰鬥引擎完成（15×11 格線、移動/攻擊/防禦/逃跑、敵人 AI、武功傷害/範圍數據）**
 - Completed Tasks: `battle-grid.ts` 格子制戰鬥引擎（15×11 格線、4 方向移動、武功攻擊（傷害+範圍）、防禦（50% 減傷）、逃跑（60% 成功率）、敵人 AI（貪心逼近+範圍內攻擊）、回合管理（玩家階段→敵人階段→新回合）、序列化解序列化）；24 個單元測試；FIGHT*.GRP 探索（100+ 戰鬥場地檔案、EFT.GRP 特效、WARFLD.GRP 大型格線、R1/R2/R3 替代角色表、D1/D2/D3 對話數據）；FIGHT 格線格式確認為壓縮數據（753B 對應 26×48=1248 cells），需 Pascal 源码解碼。

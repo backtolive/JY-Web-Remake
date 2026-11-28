@@ -98,6 +98,13 @@
 .bv-btn-primary{background:#b8954a;color:#fff;border-color:#8a6d3b}
 .bv-btn-primary:hover{background:#a88540}
 .bv-hint{font-size:11px;color:#7a887d;margin:0}
+.bv-arts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.bv-art-btn{display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 10px;border:1px solid #b8954a;border-radius:5px;background:#f6f0dc;color:#5a4a22;cursor:pointer;font-size:12px;line-height:1.3;min-width:70px}
+.bv-art-btn:hover{background:#f0e8d0}
+.bv-art-btn.bv-art-selected{background:#b8954a;color:#fff;border-color:#8a6d3b;box-shadow:0 0 0 2px #b8954a55}
+.bv-art-btn.bv-art-selected .bv-art-meta{color:#f6f0dc}
+.bv-art-name{font-weight:600}
+.bv-art-meta{font-size:10px;color:#7a887d}
 .bv-result{text-align:center}
 .bv-result-text{font-size:16px;font-weight:700;color:#3d4a3f;margin:4px 0}
 .bv-log{margin-top:8px;max-height:120px;overflow-y:auto;padding:6px 8px;background:#f7f8f4;border:1px solid #d7dccd;border-radius:4px;font-size:11px;line-height:1.6}

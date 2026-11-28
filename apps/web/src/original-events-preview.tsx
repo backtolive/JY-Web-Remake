@@ -303,13 +303,17 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
         const playerDefense = attrs?.aptitude ?? 10;
         const playerSpeed = attrs?.speed ?? 12;
         // Extract player martial arts from content package
+        // Use level-appropriate damage/range (RANGER.GRP martial arts table, Original data)
+        const playerLevel = attrs?.level ?? 1;
+        const lvlIdx = Math.min(9, Math.max(0, playerLevel - 1));
         const arts = Object.entries(content.data.martialArts ?? {})
           .map(([id, a]) => ({
             id, name: a.name,
-            damage: a.damage[0] ?? 0,
-            range: a.range[0] ?? 1,
+            damage: a.damage[lvlIdx] ?? 0,
+            range: a.range[lvlIdx] ?? 1,
           }))
-          .filter(a => a.damage > 0 || a.name === '普通攻擊')
+          .filter(a => a.damage > 0)
+          .sort((a, b) => b.damage - a.damage)
           .slice(0, 5);
         if (enemy) {
           return <BattleView

@@ -5,7 +5,7 @@ import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import type { BattleGridState, BattleAction, BattleUnit } from '@jy/game-core';
 import {
   createBattleGrid, executeBattleAction, resolveEnemyPhase,
-  getAvailableActions, serializeBattleState, deserializeBattleState,
+  getAvailableActions, serializeBattleState, deserializeBattleState, isInRange,
 } from '@jy/game-core';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
@@ -40,7 +40,18 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
   const [viewX, setViewX] = useState(0);
   const [viewY, setViewY] = useState(0);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+  /** Index of the martial art selected for the active player unit */
+  const [selectedArt, setSelectedArt] = useState(0);
   const logRef = useRef<HTMLDivElement>(null);
+
+  // Sort arts by damage desc so the strongest is the default selection
+  const sortedArts = [...playerArts].sort((a, b) => b.damage - a.damage);
+
+  // Reset art selection only when a *different* player unit becomes active
+  // (not on player→enemy→player transitions, which would clear the pick each round)
+  const activePlayerUnitId = battle?.units[battle.currentUnitIndex]?.isPlayer
+    ? battle.units[battle.currentUnitIndex]?.id : undefined;
+  useEffect(() => { setSelectedArt(0); }, [activePlayerUnitId]);
 
   // Initialize battle grid
   useEffect(() => {
@@ -55,7 +66,7 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       mp: player.mp, maxMp: player.mp,
       attack: player.attack, defense: player.defense, speed: player.speed,
       x: px, y: py, isPlayer: true,
-      arts: playerArts.map(a => ({ id: a.id, name: a.name, damage: a.damage, range: a.range })),
+      arts: sortedArts.map(a => ({ id: a.id, name: a.name, damage: a.damage, range: a.range })),
       defending: false,
     }];
 
@@ -163,7 +174,12 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
     const target = battle.units.find(u => u.x === gridX && u.y === gridY && u.hp > 0 && !u.isPlayer);
     if (target) {
       const actions = getAvailableActions(battle, activeUnit.id);
-      const attack = actions.find(a => a.type === 'attack' && a.targetId === target.id);
+      // Prefer the player-selected art if it reaches the target
+      const selArt = activeUnit.arts[selectedArt];
+      const preferred = selArt && isInRange(activeUnit, target, selArt.range)
+        ? actions.find(a => a.type === 'attack' && a.targetId === target.id && a.artIndex === selectedArt)
+        : undefined;
+      const attack = preferred ?? actions.find(a => a.type === 'attack' && a.targetId === target.id);
       if (attack) { doAction(attack); return; }
     }
 
@@ -172,7 +188,7 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
     const move = actions.find(a => a.type === 'move' &&
       (activeUnit.x + a.dx === gridX && activeUnit.y + a.dy === gridY));
     if (move) { doAction(move); return; }
-  }, [battle, doAction]);
+  }, [battle, doAction, selectedArt]);
 
   if (!battle) return <div className="bv-loading">戰鬥載入中…</div>;
 
@@ -187,11 +203,17 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
   }
   const moveTargets = new Set<string>();
   const attackTargets = new Set<string>();
+  const selArt = activeUnit?.isPlayer ? activeUnit.arts[selectedArt] : undefined;
   for (const a of actions) {
     if (a.type === 'move') moveTargets.add(`${activeUnit!.x + a.dx},${activeUnit!.y + a.dy}`);
     if (a.type === 'attack') {
       const t = battle.units.find(u => u.id === a.targetId);
-      if (t) attackTargets.add(`${t.x},${t.y}`);
+      if (!t) continue;
+      // Highlight only targets reachable by the currently selected art
+      // (fallback: if no art selected, use engine's first-in-range art)
+      if (!selArt || isInRange(activeUnit!, t, selArt.range)) {
+        attackTargets.add(`${t.x},${t.y}`);
+      }
     }
   }
 
@@ -220,7 +242,7 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       if (isHover) cls += ' bv-cell-hover';
 
       cells.push(
-        <div key={key} className={cls}
+        <div key={key} className={cls} data-x={gx} data-y={gy}
           onClick={() => onCellClick(gx, gy)}
           onMouseEnter={() => setHoverCell({ x: gx, y: gy })}
           onMouseLeave={() => setHoverCell(null)}
@@ -261,6 +283,20 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       <div className="bv-controls">
         {battle.outcome === 'ongoing' && battle.phase === 'player-phase' && activeUnit?.isPlayer && (
           <>
+            {activeUnit.arts.length > 0 && (
+              <div className="bv-arts" aria-label="武功選擇">
+                {activeUnit.arts.map((art, i) => (
+                  <button key={art.id}
+                    className={`bv-art-btn${i === selectedArt ? ' bv-art-selected' : ''}`}
+                    onClick={() => setSelectedArt(i)}
+                    title={`傷害 ${art.damage} · 範圍 ${art.range}`}
+                  >
+                    <span className="bv-art-name">{art.name}</span>
+                    <span className="bv-art-meta">傷{art.damage} 距{art.range}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="bv-actions">
               {actions.filter(a => a.type === 'defend').map(a => (
                 <button key="defend" className="bv-btn" onClick={() => doAction(a)}>🛡️ 防禦</button>
@@ -269,7 +305,7 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
                 <button key="flee" className="bv-btn bv-btn-flee" onClick={() => doAction(a)}>🏃 撤退</button>
               ))}
             </div>
-            <p className="bv-hint">點擊綠色格移動 · 點擊紅色敵人攻擊</p>
+            <p className="bv-hint">選擇武功 · 點綠色格移動 · 點紅色敵人攻擊（以所選武功的射程判定）</p>
           </>
         )}
         {battle.outcome !== 'ongoing' && (
