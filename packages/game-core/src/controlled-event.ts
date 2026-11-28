@@ -91,9 +91,11 @@ export interface ControlledEventContent {
   /** Per-role carried items (RANGER.GRP TakingItem/TakingItemAmount). Read-only seed for the
    * inventory panel. 4 item IDs + 4 amounts (4th defaults to 0). Keys are role ID strings. */
   roleCarriedItems?: Record<string, { items: number[]; amounts: number[] }>;
-  /** Battle encounter data (enemy stats). Read-only reference for the battle formula.
-   * Keys are encounter IDs. Enemy stats are Community Implementation placeholders. */
-  battles?: Record<string, { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number }>;
+  /** Battle encounter data (enemy stats + WAR.STA positions). Read-only reference for the
+   * battle system. Enemy stats are Community Implementation; positions from WAR.STA (Original). */
+  battles?: Record<string, { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number;
+    enemies?: Array<{ name: string; hp: number; attack: number; defense: number; x: number; y: number }>;
+    team?: Array<{ roleId: number; x: number; y: number }>; expGot?: number }>;
   /** Martial arts definitions (RANGER.GRP Section 5: 136B × 93). Read-only reference for
    * the battle system. Each entry has name, type, damage[10], range[10]. Range values 1-6
    * are inferred attack shapes (single/adjacent/line/cross/area/large). */

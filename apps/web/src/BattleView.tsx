@@ -12,7 +12,9 @@ import {
 
 export interface BattleViewProps {
   /** Encounter data from the content package */
-  encounter: { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number };
+  encounter: { enemyName: string; enemyHp: number; enemyAttack: number; enemyDefense: number;
+    enemies?: Array<{ name: string; hp: number; attack: number; defense: number; x: number; y: number }>;
+    team?: Array<{ roleId: number; x: number; y: number }> };
   /** Player stats from roleAttributes */
   player: { name: string; hp: number; mp: number; attack: number; defense: number; speed: number };
   /** Player martial arts (from content package martialArts) */
@@ -42,28 +44,35 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
 
   // Initialize battle grid
   useEffect(() => {
+    // Use WAR.STA team position if available, else default
+    const teamPos = encounter.team?.[0];
+    const px = teamPos?.x ?? 8;
+    const py = teamPos?.y ?? 28;
+
     const playerUnits: Omit<BattleUnit, 'hasActed'>[] = [{
       id: 'player-0', name: player.name,
       hp: player.hp, maxHp: player.hp,
       mp: player.mp, maxMp: player.mp,
       attack: player.attack, defense: player.defense, speed: player.speed,
-      x: 8, y: 28, isPlayer: true,
+      x: px, y: py, isPlayer: true,
       arts: playerArts.map(a => ({ id: a.id, name: a.name, damage: a.damage, range: a.range })),
       defending: false,
     }];
 
-    // Place enemy within viewport range (player at 8,28; viewport x:0-15, y:20-35)
-    const ex = 14;
-    const ey = 24;
-    const enemyUnits: Omit<BattleUnit, 'hasActed'>[] = [{
-      id: 'enemy-0', name: encounter.enemyName,
-      hp: encounter.enemyHp, maxHp: encounter.enemyHp,
+    // Use WAR.STA enemy data if available (multiple enemies with real positions)
+    const enemyData = encounter.enemies?.length
+      ? encounter.enemies
+      : [{ name: encounter.enemyName, hp: encounter.enemyHp, attack: encounter.enemyAttack, defense: encounter.enemyDefense, x: px + 6, y: py - 4 }];
+
+    const enemyUnits: Omit<BattleUnit, 'hasActed'>[] = enemyData.map((e, i) => ({
+      id: `enemy-${i}`, name: e.name,
+      hp: e.hp, maxHp: e.hp,
       mp: 0, maxMp: 0,
-      attack: encounter.enemyAttack, defense: encounter.enemyDefense, speed: 10,
-      x: ex, y: ey, isPlayer: false,
-      arts: [{ id: 'enemy-attack', name: '普通攻擊', damage: Math.floor(encounter.enemyAttack / 2), range: 1 }],
+      attack: e.attack, defense: e.defense, speed: 10,
+      x: e.x, y: e.y, isPlayer: false,
+      arts: [{ id: `enemy-${i}-attack`, name: '普通攻擊', damage: Math.floor(e.attack / 2), range: 1 }],
       defending: false,
-    }];
+    }));
 
     try {
       const grid = createBattleGrid({
@@ -73,14 +82,14 @@ export function BattleView({ encounter, player, playerArts, ground, building, on
       });
       setBattle(grid);
       // Center viewport on player
-      setViewX(Math.max(0, Math.min(64 - VIEW_W, playerUnits[0]!.x - Math.floor(VIEW_W / 2))));
-      setViewY(Math.max(0, Math.min(64 - VIEW_H, playerUnits[0]!.y - Math.floor(VIEW_H / 2))));
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, px - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, py - Math.floor(VIEW_H / 2))));
     } catch {
       // Fallback: no terrain
       const grid = createBattleGrid({ playerUnits, enemyUnits });
       setBattle(grid);
-      setViewX(Math.max(0, Math.min(64 - VIEW_W, playerUnits[0]!.x - Math.floor(VIEW_W / 2))));
-      setViewY(Math.max(0, Math.min(64 - VIEW_H, playerUnits[0]!.y - Math.floor(VIEW_H / 2))));
+      setViewX(Math.max(0, Math.min(64 - VIEW_W, px - Math.floor(VIEW_W / 2))));
+      setViewY(Math.max(0, Math.min(64 - VIEW_H, py - Math.floor(VIEW_H / 2))));
     }
   }, []);
 

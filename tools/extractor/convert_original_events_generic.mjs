@@ -865,24 +865,52 @@ function convertEvent(event, bundle) {
   return { steps, diagnostics, usedTalks };
 }
 
-/** Collect all battle encounter IDs from the converted events and create a battles map with
- * placeholder enemy stats (Community Implementation). The original battle data is not yet
- * extracted, so enemy stats are deterministic placeholders derived from the encounter ID. */
-function collectBattles(events) {
+/** Load WAR.STA battle records for real enemy positions and team layout. */
+function loadWarSta() {
+  try {
+    const data = JSON.parse(readFileSync(new URL('../../assets/generated/war-sta/war-sta.local.json', import.meta.url), 'utf8'));
+    return data.records ?? [];
+  } catch { return []; }
+}
+
+/** Collect all battle encounter IDs from the converted events and create a battles map.
+ * Uses WAR.STA data for real enemy positions and team layout when available.
+ * Enemy stats are Community Implementation (derived from roleId); positions are Original. */
+function collectBattles(events, warStaRecords) {
   const battles = {};
   for (const event of Object.values(events)) {
     for (const step of event.steps) {
       if (step.op !== 'invoke' || step.command.kind !== 'battle') continue;
       const encounterId = step.command.encounterId;
       if (battles[encounterId]) continue;
-      // Deterministic placeholder stats from the encounter ID hash (Community Implementation).
-      const hash = [...encounterId].reduce((sum, char) => (sum + char.charCodeAt(0)) % 997, 0);
-      battles[encounterId] = {
-        enemyName: `敵人 ${encounterId.split('/').pop()}`,
-        enemyHp: 50 + (hash % 100),
-        enemyAttack: 15 + (hash % 20),
-        enemyDefense: 5 + (hash % 15),
-      };
+      const battleNum = Number(encounterId.split('/').pop() ?? 0);
+      const warRecord = warStaRecords.find(r => r.warnum === battleNum);
+      if (warRecord && warRecord.enemies?.length > 0) {
+        const enemies = warRecord.enemies.slice(0, 16).map((e, i) => ({
+          name: e.roleId >= 100 ? `敵人 ${e.roleId - 100}` : `敵人 ${i}`,
+          hp: 40 + ((e.roleId * 7) % 60),
+          attack: 12 + ((e.roleId * 3) % 15),
+          defense: 5 + ((e.roleId * 5) % 12),
+          x: e.x, y: e.y,
+        }));
+        battles[encounterId] = {
+          enemyName: warRecord.name ?? `敵人 ${battleNum}`,
+          enemyHp: enemies[0]?.hp ?? 50,
+          enemyAttack: enemies[0]?.attack ?? 15,
+          enemyDefense: enemies[0]?.defense ?? 8,
+          enemies,
+          team: warRecord.team ?? [],
+          expGot: warRecord.expGot ?? 0,
+        };
+      } else {
+        const hash = [...encounterId].reduce((sum, char) => (sum + char.charCodeAt(0)) % 997, 0);
+        battles[encounterId] = {
+          enemyName: `敵人 ${encounterId.split('/').pop()}`,
+          enemyHp: 50 + (hash % 100),
+          enemyAttack: 15 + (hash % 20),
+          enemyDefense: 5 + (hash % 15),
+        };
+      }
     }
   }
   return battles;
@@ -924,7 +952,8 @@ export function buildOriginalEventsContent() {
       dialogues[dialogueId] = { speaker: `Portrait ${sayInstruction?.args[1] ?? 0}`, text: talkText(talk) };
     }
   }
-  const battles = collectBattles(events);
+  const warStaRecords = loadWarSta();
+  const battles = collectBattles(events, warStaRecords);
   const content = {
     schemaVersion: 3, id: PACKAGE_ID, version: VERSION, classification: 'original-derived',
     entry: { mapId: `${PACKAGE_ID}:map/start`, x: 0, y: 0 },

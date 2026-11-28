@@ -160,12 +160,26 @@ export const controlledEventContentSchema = {
       }, ['items', 'amounts']), maxProperties: 400 },
     // Optional: battle encounter data (enemy stats). Read-only reference for the battle
     // formula. Keys are encounter IDs. Enemy stats are Community Implementation placeholders
-    // until original battle data is extracted.
+    // until original battle data is extracted. WAR.STA provides real positions (enemies/team).
     battles: { type: 'object', propertyNames: id, additionalProperties: object({
       enemyName: { type: 'string', minLength: 1, maxLength: 128 },
       enemyHp: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       enemyAttack: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       enemyDefense: { type: 'integer', minimum: 0, maximum: 1_000_000 },
+      enemies: { type: 'array', maxItems: 16, items: object({
+        name: { type: 'string', minLength: 1, maxLength: 64 },
+        hp: { type: 'integer', minimum: 1, maximum: 1_000_000 },
+        attack: { type: 'integer', minimum: 1, maximum: 1_000_000 },
+        defense: { type: 'integer', minimum: 0, maximum: 1_000_000 },
+        x: { type: 'integer', minimum: 0, maximum: 63 },
+        y: { type: 'integer', minimum: 0, maximum: 63 },
+      }, ['name', 'hp', 'attack', 'defense', 'x', 'y']) },
+      team: { type: 'array', maxItems: 8, items: object({
+        roleId: { type: 'integer', minimum: 0, maximum: 200 },
+        x: { type: 'integer', minimum: 0, maximum: 63 },
+        y: { type: 'integer', minimum: 0, maximum: 63 },
+      }, ['roleId', 'x', 'y']) },
+      expGot: { type: 'integer', minimum: 0, maximum: 1_000_000 },
     }, ['enemyName', 'enemyHp', 'enemyAttack', 'enemyDefense']), maxProperties: 10000 },
     // Optional: martial arts definitions (RANGER.GRP Section 5: 136B × 93). Read-only
     // reference for the battle system. Each entry has name, type, damage[10], range[10].
