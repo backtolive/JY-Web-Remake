@@ -533,7 +533,7 @@ export default function App(){
 {projectedMaps&&Object.keys(projectedMaps).length>0&&session&&<section className="scene-teleport" aria-label="場景測試"><p className="fine-print">場景快轉（開發用）：</p>{Object.entries(sceneFileMap).map(([mapId,fileName])=>{
   const map=content?.maps[mapId];
   if(!map)return null;
-  const worldMap=content?.maps[session.state.mapId] as import('@jy/game-core').GameMap|undefined;
+  const worldMap=content?.maps[session.state.mapId];
   const portal=worldMap?.portals.find((p)=>p.mapId===mapId);
   const entryX=portal?portal.toX:32,entryY=portal?portal.toY:32;
   return <button key={mapId} className="wide" disabled={busy} onClick={()=>{
