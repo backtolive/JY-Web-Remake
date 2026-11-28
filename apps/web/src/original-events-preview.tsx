@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createControlledEventState, dispatchControlledEvent,
-  resolveBattle, resolveBattleDetail, restoreControlledEventSave, serializeControlledEventSave } from '@jy/game-core';
+  resolveBattle, resolveBattleDetail, restoreControlledEventSave, serializeControlledEventSave,
+  validateControlledEventState } from '@jy/game-core';
 import type { ControlledEventAction, ControlledEventState, ControlledResult, DecisionChange,
   ResolvedControlledEventContent } from '@jy/game-core';
 import { BattleView } from './BattleView';
@@ -58,43 +59,50 @@ export function OriginalEventsPreview({ content, targetEventId, initialState, on
     try {
       // A no-cursor state (e.g. after a USE_ITEM selection) is kept so the event sees it.
       let base = state && !state.cursor ? state : createControlledEventState(content);
-      // Seed magic arrays from RANGER.GRP role data (CanEquip magic level rule).
-      const roleMagic = content.data.roleMagic;
-      if (roleMagic && !base.decision.values['original.jy:role/magic-ids']) {
-        for (const [roleId, data] of Object.entries(roleMagic)) {
-          const ids: Record<string, number> = {};
-          const levels: Record<string, number> = {};
-          for (let i = 0; i < 10; i++) {
-            ids[`original.jy:role/magic-${roleId}-${i}`] = data.magicIds[i] ?? 0;
-            levels[`original.jy:role/mag-level-${roleId}-${i}`] = data.magicLevels[i] ?? 0;
+      // Seed role data (magic, carried items) if the state is fresh.
+      // Wrapped in try-catch: if seeding produces an invalid state, fall back to defaults.
+      if (!state || state.cursor) {
+        try {
+          const roleMagic = content.data.roleMagic;
+          if (roleMagic) {
+            for (const [roleId, data] of Object.entries(roleMagic)) {
+              const ids: Record<string, number> = {};
+              const levels: Record<string, number> = {};
+              for (let i = 0; i < 10; i++) {
+                ids[`original.jy:role/magic-${roleId}-${i}`] = data.magicIds[i] ?? 0;
+                levels[`original.jy:role/mag-level-${roleId}-${i}`] = data.magicLevels[i] ?? 0;
+              }
+              base = { ...base, decision: { ...base.decision,
+                values: { ...base.decision.values,
+                  'original.jy:role/magic-ids': { ...(base.decision.values['original.jy:role/magic-ids'] ?? {}), ...ids },
+                  'original.jy:role/magic-levels': { ...(base.decision.values['original.jy:role/magic-levels'] ?? {}), ...levels } } } };
+            }
           }
-          base = { ...base, decision: { ...base.decision,
-            values: { ...base.decision.values,
-              'original.jy:role/magic-ids': { ...(base.decision.values['original.jy:role/magic-ids'] ?? {}), ...ids },
-              'original.jy:role/magic-levels': { ...(base.decision.values['original.jy:role/magic-levels'] ?? {}), ...levels } } } };
-        }
-      }
-      // Seed carried items from RANGER.GRP role data (inventory panel). Only roles with a
-      // carried-item domain (used by opcode 41 events) can be seeded; others are skipped.
-      const roleCarried = content.data.roleCarriedItems;
-      const carriedDomain = content.data.decision.domains['original.jy:carried-item'];
-      if (roleCarried && carriedDomain) {
-        const allowed = new Set(carriedDomain.allowedKeys);
-        const itemValues: Record<string, number> = {};
-        const amountValues: Record<string, number> = {};
-        for (const [roleId, data] of Object.entries(roleCarried)) {
-          for (let slot = 0; slot < 4; slot++) {
-            const key = `original.jy:carried/${roleId}/${slot}`;
-            if (!allowed.has(key)) continue;
-            itemValues[key] = data.items[slot] ?? -1;
-            amountValues[key] = data.amounts[slot] ?? 0;
+          const roleCarried = content.data.roleCarriedItems;
+          const carriedDomain = content.data.decision.domains['original.jy:carried-item'];
+          if (roleCarried && carriedDomain) {
+            const allowed = new Set(carriedDomain.allowedKeys);
+            const itemValues: Record<string, number> = {};
+            const amountValues: Record<string, number> = {};
+            for (const [roleId, data] of Object.entries(roleCarried)) {
+              for (let slot = 0; slot < 4; slot++) {
+                const key = `original.jy:carried/${roleId}/${slot}`;
+                if (!allowed.has(key)) continue;
+                itemValues[key] = data.items[slot] ?? -1;
+                amountValues[key] = data.amounts[slot] ?? 0;
+              }
+            }
+            if (Object.keys(itemValues).length) {
+              base = { ...base, decision: { ...base.decision,
+                values: { ...base.decision.values,
+                  'original.jy:carried-item': { ...(base.decision.values['original.jy:carried-item'] ?? {}), ...itemValues },
+                  'original.jy:carried-item-amount': { ...(base.decision.values['original.jy:carried-item-amount'] ?? {}), ...amountValues } } } };
+            }
           }
-        }
-        if (Object.keys(itemValues).length) {
-          base = { ...base, decision: { ...base.decision,
-            values: { ...base.decision.values,
-              'original.jy:carried-item': { ...(base.decision.values['original.jy:carried-item'] ?? {}), ...itemValues },
-              'original.jy:carried-item-amount': { ...(base.decision.values['original.jy:carried-item-amount'] ?? {}), ...amountValues } } } };
+          // Validate the seeded state; if invalid, fall back to unseeded base.
+          validateControlledEventState(content, base);
+        } catch {
+          base = createControlledEventState(content);
         }
       }
       const result = dispatchControlledEvent(content, base, { type: 'START', eventId: id });
