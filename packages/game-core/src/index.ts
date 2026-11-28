@@ -8,6 +8,7 @@ export * from './decision-event.ts';
 export * from './decision-event-schema.ts';
 export * from './controlled-event.ts';
 export * from './controlled-event-schema.ts';
+export * from './battle-grid.ts';
 export * from './controlled-host.ts';
 export * from './unified-session.ts';
 export * from './unified-session-schema.ts';
