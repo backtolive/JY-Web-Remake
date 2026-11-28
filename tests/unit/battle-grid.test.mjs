@@ -4,6 +4,7 @@ import {
   createBattleGrid, executeBattleAction, getAvailableActions,
   tileDistance, isInRange, getLivingUnits, isValidPosition, isWaterTile,
   enemyAIAction, resolveEnemyPhase, serializeBattleState, deserializeBattleState,
+  bfsDistances,
 } from '../../packages/game-core/src/battle-grid.ts';
 
 function makePlayer(over = {}) {
@@ -386,6 +387,58 @@ describe('battle-grid terrain (ALLSIN.GRP ground/building layers)', () => {
       enemyUnits: [makeEnemy({ x: 8, y: 8 })],
       building,
     }), /OBSTACLE/);
+  });
+
+  it('bfsDistances matches Manhattan distance in open terrain', () => {
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 10, y: 10 })],
+      enemyUnits: [makeEnemy({ x: 20, y: 20 })],
+    });
+    const field = bfsDistances(state, 10, 10, 'e1');
+    assert.equal(field[20 * W + 20], 20);
+    assert.equal(field[10 * W + 13], 3);
+  });
+
+  it('bfsDistances routes around a wall', () => {
+    // Wall at y=5 for x=0..8, gap at x=9
+    const obstacles = [];
+    for (let x = 0; x <= 8; x++) obstacles.push(`${x},5`);
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 2, y: 8 })],
+      obstacles,
+    });
+    const field = bfsDistances(state, 2, 2, 'e1');
+    // Direct path is 6 but blocked; via gap (9,5): 2+7+1+1+7+2 = 20
+    assert.equal(field[8 * W + 2], 20);
+    assert.equal(field[5 * W + 9], 10); // gap cell
+    assert.equal(field[5 * W + 2], -1); // behind the wall, unreachable
+  });
+
+  it('enemy AI moves toward the player using BFS through open space', () => {
+    const obstacles = [];
+    for (let x = 0; x <= 8; x++) obstacles.push(`${x},5`);
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 2, y: 8 })],
+      obstacles,
+    });
+    const action = enemyAIAction(state, 'e1');
+    assert.equal(action.type, 'move');
+    // (5,8) has the lowest BFS distance (17) — a straight up move would hit the
+    // wall, so BFS detours toward the gap at x=9; greedy (dy=-1) would not do this
+    assert.equal(action.dx, 3);
+    assert.equal(action.dy, 0);
+  });
+
+  it('enemy AI defends when fully surrounded by obstacles', () => {
+    const state = createBattleGrid({
+      playerUnits: [makePlayer({ x: 2, y: 2 })],
+      enemyUnits: [makeEnemy({ x: 5, y: 5 })],
+      obstacles: ['4,5', '6,5', '5,4', '5,6'],
+    });
+    const action = enemyAIAction(state, 'e1');
+    assert.equal(action.type, 'defend');
   });
 });
 

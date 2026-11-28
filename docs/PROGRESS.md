@@ -1,6 +1,17 @@
 # 進度 — 2026-11-29
 
-## 2026-11-29：ALLSIN.GRP 戰鬥地形接入（最新）
+## 2026-11-29：敵方 AI BFS 路徑搜尋（最新）
+
+Phase: Phase 5 戰鬥子系統。Status: **敵方 AI 以 BFS 距離場替代貪心曼哈頓方向，可繞過地形牆；無改善移動時防禦**
+- Completed Tasks: `battle-grid.ts` 新增 `bfsDistances(state, fx, fy, excludeUnitId?)`（BFS 距離場，障礙＋存活單位不可通行，-1 表示不可達）；`enemyAIAction` 重寫——攻擊優先（任一武功在範圍內），否則在 `getAvailableActions` 的移動中選 BFS 距離最小者（排除自身單位格），無改善則防禦；4 個新單元測試（開放地形 Manhattan 一致、繞牆距離場、AI 繞牆偏移、被圍時防禦）。
+- Files Changed: `packages/game-core/src/battle-grid.ts`、`tests/unit/battle-grid.test.mjs`、docs。
+- Tests Executed: 單元 195/195（concurrency=2）；web typecheck；web build；瀏覽器 E2E（場景 53 擂鼓山）。
+- Test Results: 全通過。E2E：舊貪心 AI 在地形兩側來回移動（R6–R10 日志雙方互繞）；BFS 後敵方於死胡同口袋（下、左全牆）穩定防禦，不再震荡——口袋唯一出口 (15,22) 的 BFS 距離較大，防禦為正確決策。
+- Research Findings: 貪心曼哈頓 AI 在建築牆兩側會無限震荡（距離 7↔8）；BFS 距離場讓敵方選擇真正縮短路徑的移動，並在地形封閉時自動防禦。
+- Known Limitations: 敵方不會主動出口袋巡邏（僅接近或防禦）；玩家方 Web 操作仍為手動點擊（無玩家 AI）；多敵時目標為曼哈頓距離最近玩家（未用 BFS 距離）。
+- Next Recommended Tasks: ① Pascal `CalHurtValue` 傷害公式對照；② 從世界入口可達性增加完整場景；③ 武功 MP 成本；④ 戰鬥動畫；⑤ 敵方巡邏/脫困行為。
+
+## 2026-11-29：ALLSIN.GRP 戰鬥地形接入
 
 Phase: Phase 5 戰鬥子系統＋Phase 7 apps/web。Status: **場景地形（ALLSIN.GRP 地表水格＋建築層）流入格子戰鬥；水格/建築格不可通行；單位出生點自動避障**
 - Completed Tasks: `App.tsx` 新增 `battleTerrain` useMemo（從當前場景 projected map 提取 ground/building 層，Uint16→Int16，僅 64×64 場景地圖）＋`sceneTerrain` prop 傳給 `OriginalEventsPreview`；`original-events-preview.tsx` 兩個 BattleView（測試戰鬥＋事件戰鬥流）皆傳 `ground`/`building`；`BattleView` 新增出生點 nudge（`BATTLE_POS_ON_OBSTACLE` 時螺旋搜尋最近自由格重試，仍失敗才 fallback 無地形）；5 個新單元測試（isWaterTile 水格分類、水格障礙、建築格障礙、移動阻擋、出生點驗證）。

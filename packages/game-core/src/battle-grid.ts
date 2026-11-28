@@ -411,7 +411,41 @@ function findFirstEnemy(state: BattleGridState): number {
 
 // ─── Enemy AI ────────────────────────────────────────────────────────────────
 
-/** Simple enemy AI: move toward nearest player, attack if in range. */
+/** BFS distance field from (fx, fy) over walkable cells.
+ * Obstacles and living units are impassable (except `excludeUnitId`).
+ * Returns -1 for unreachable cells. */
+export function bfsDistances(state: BattleGridState, fx: number, fy: number, excludeUnitId?: string): number[] {
+  const { width, height } = state;
+  const dist = new Array<number>(width * height).fill(-1);
+  if (fx < 0 || fx >= width || fy < 0 || fy >= height) return dist;
+  const blocked = new Set<string>(state.obstacles);
+  for (const u of state.units) {
+    if (u.hp > 0 && u.id !== excludeUnitId) blocked.add(`${u.x},${u.y}`);
+  }
+  dist[fy * width + fx] = 0;
+  const queue: number[] = [fy * width + fx];
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++]!;
+    const cx = cur % width;
+    const cy = Math.floor(cur / width);
+    const d = dist[cur]!;
+    for (const [ddx, ddy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+      const nx = cx + ddx;
+      const ny = cy + ddy;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const ni = ny * width + nx;
+      if (dist[ni] !== -1 || blocked.has(`${nx},${ny}`)) continue;
+      dist[ni] = d + 1;
+      queue.push(ni);
+    }
+  }
+  return dist;
+}
+
+/** Enemy AI: attack the nearest player if in range, otherwise take the
+ * available move that minimizes BFS distance to the target (path around
+ * obstacles); defend when no reachable move improves the position. */
 export function enemyAIAction(state: BattleGridState, unitId: string): BattleAction {
   const unit = state.units.find(u => u.id === unitId);
   if (!unit || unit.hp <= 0) return { type: 'defend', unitId };
@@ -420,9 +454,7 @@ export function enemyAIAction(state: BattleGridState, unitId: string): BattleAct
   if (players.length === 0) return { type: 'defend', unitId };
 
   // Find nearest player
-  const firstPlayer = players[0];
-  if (!firstPlayer) return { type: 'defend', unitId };
-  let nearest = firstPlayer;
+  let nearest = players[0]!;
   let nearestDist = tileDistance(unit, nearest);
   for (const p of players) {
     const d = tileDistance(unit, p);
@@ -437,23 +469,21 @@ export function enemyAIAction(state: BattleGridState, unitId: string): BattleAct
     }
   }
 
-  // Move toward nearest player (simple greedy: reduce Manhattan distance)
-  const dx = Math.sign(nearest.x - unit.x);
-  const dy = Math.sign(nearest.y - unit.y);
-
-  // Try horizontal first, then vertical
-  if (dx !== 0 && isValidPosition(state, unit.x + dx, unit.y, unit.id)) {
-    return { type: 'move', unitId, dx, dy: 0 };
-  }
-  if (dy !== 0 && isValidPosition(state, unit.x, unit.y + dy, unit.id)) {
-    return { type: 'move', unitId, dx: 0, dy };
-  }
-  // Try the other direction
-  if (dx !== 0 && isValidPosition(state, unit.x - dx, unit.y, unit.id)) {
-    return { type: 'move', unitId, dx: -dx, dy: 0 };
-  }
-  if (dy !== 0 && isValidPosition(state, unit.x, unit.y - dy, unit.id)) {
-    return { type: 'move', unitId, dx: 0, dy: -dy };
+  // Move: pick the available move action that minimizes BFS distance to the target
+  const moves = getAvailableActions(state, unitId).filter(a => a.type === 'move');
+  if (moves.length > 0) {
+    const field = bfsDistances(state, nearest.x, nearest.y, unitId);
+    let best: BattleAction | undefined;
+    let bestDist = Infinity;
+    for (const a of moves) {
+      const tx = unit.x + a.dx;
+      const ty = unit.y + a.dy;
+      const d = field[ty * state.width + tx] ?? -1;
+      if (d < 0 || d >= bestDist) continue;
+      bestDist = d;
+      best = a;
+    }
+    if (best) return best;
   }
 
   return { type: 'defend', unitId };

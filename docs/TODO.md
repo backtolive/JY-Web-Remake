@@ -50,6 +50,7 @@
 - [x] 戰鬥武功選擇 UI：`BattleView` 武功按鈕（傷害/範圍顯示、最傷者預設）；攻擊高亮以所選武功射程判定；武功傷害/範圍依玩家等級從內容包 `martialArts` 取級；E2E 驗證傷害在 ±20% 範圍。
 - [x] 場景快轉卡片顯示修正：移出預設關閉的 `content-settings` details 為獨立 side-card；`@media(max-width:1000px)` CSS 加 `:not(.scene-teleport)` 例外；3 場景按鈕名稱可見、點擊可傳送。
 - [x] ALLSIN.GRP 戰鬥地形接入：`App.tsx` 從當前場景 projected map 提取 ground/building 層（Uint16→Int16）傳給預覽面板；兩個 BattleView 皆接收地形；水格（kys_battle.pas SeekPath2 範圍）＋建築格（>0）不可通行；出生點 nudge 避障；5 個新單元測試（191/191 通過）；E2E 場景 53（2041 障礙格）與場景 70 驗證通過。
+- [x] 敵方 AI BFS 路徑搜尋：`bfsDistances` 距離場（障礙＋存活單位不可通行）；`enemyAIAction` 選 BFS 距離最小的移動，無改善則防禦；4 個新單元測試（195/195 通過）；E2E 確認舊貪心震荡已消失、死胡同口袋穩定防禦。
 
 ## 2026-11-19：opcode 3 新參數形狀的事件 581 比對
 
