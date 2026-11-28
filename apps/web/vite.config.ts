@@ -3,7 +3,7 @@ import type { Connect } from 'vite';
 import { readFile } from 'node:fs/promises';
 
 const localWorld = new URL('../../assets/generated/world-preview/world-fa9af52a0d2428da.local.json', import.meta.url);
-const localCombinedWorld = new URL('../../assets/generated/combined-world/combined-e82a26e302ef9939.local.json', import.meta.url);
+const localCombinedWorld = new URL('../../assets/generated/combined-world/combined-e442641fca8a66c2.local.json', import.meta.url);
 const localOriginalSlice = new URL('../../assets/generated/mvp/original-slice-2718220d5738c3ea.local.json', import.meta.url);
 const localOriginalEvents = new URL('../../assets/generated/original-events/original-events-eebe8ed79d73518b.local.json', import.meta.url);
 

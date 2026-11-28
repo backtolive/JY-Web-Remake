@@ -380,7 +380,7 @@ def main():
     bundle = {
         'package': pkg,
         'projectedMaps': [world_projected],
-        'sceneProjectedFiles': {str(sid): scene_map_ids[sid] for sid in scene_projected_files},
+        'sceneProjectedFiles': {scene_map_ids[sid]: f'scene-projected-{sid:03d}-{sha(json.dumps(scene_projected_files[sid], ensure_ascii=True, separators=(",",":")).encode())[:8]}.local.json' for sid in scene_projected_files},
         'previewNotes': [
             f'結合世界地圖（480×480）＋{len(all_entrances)} 個場景入口（RANGER.GRP 原版座標）。',
             f'完整場景（tile+NPC）：{", ".join(str(s) for s in full_scene_ids if s in scenes)}；其餘為佔位場景。',
