@@ -36,8 +36,8 @@ describe('battle-grid', () => {
         playerUnits: [makePlayer()],
         enemyUnits: [makeEnemy()],
       });
-      assert.equal(state.width, 15);
-      assert.equal(state.height, 11);
+      assert.equal(state.width, 64);
+      assert.equal(state.height, 64);
       assert.equal(state.units.length, 2);
       assert.equal(state.round, 1);
       assert.equal(state.phase, 'player-phase');

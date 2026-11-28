@@ -79,9 +79,25 @@ export type BattleAction =
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const DEFAULT_WIDTH = 15;
-const DEFAULT_HEIGHT = 11;
+const DEFAULT_WIDTH = 64;
+const DEFAULT_HEIGHT = 64;
 const FLEE_SUCCESS_RATE = 0.6;
+
+/** Water tile IDs (tileID div 2) that are impassable (from kys_battle.pas SeekPath2). */
+const WATER_TILE_RANGES: Array<[number, number]> = [
+  [179, 190], [224, 232], [662, 674],
+];
+const WATER_TILE_SINGLETONS = new Set([261, 511]);
+
+/** Check if a ground tile ID is water (impassable). */
+export function isWaterTile(groundValue: number): boolean {
+  const tileId = Math.abs(groundValue) / 2;
+  if (WATER_TILE_SINGLETONS.has(tileId)) return true;
+  for (const [lo, hi] of WATER_TILE_RANGES) {
+    if (tileId >= lo && tileId <= hi) return true;
+  }
+  return false;
+}
 
 // ─── Creation ────────────────────────────────────────────────────────────────
 
@@ -94,12 +110,42 @@ export interface BattleGridOptions {
   obstacles?: string[];
   /** RNG seed for deterministic flee rolls */
   seed?: number;
+  /** Ground terrain layer (64×64 = 4096 int16 values from ALLSIN.GRP layer 0).
+   * Water tiles are automatically impassable. */
+  ground?: number[];
+  /** Building layer (64×64 = 4096 int16 values from ALLSIN.GRP layer 1).
+   * Values > 0 are impassable. */
+  building?: number[];
 }
 
 export function createBattleGrid(options: BattleGridOptions): BattleGridState {
   const width = options.width ?? DEFAULT_WIDTH;
   const height = options.height ?? DEFAULT_HEIGHT;
   const obstacles = new Set(options.obstacles ?? []);
+
+  // Add terrain obstacles from ground (water) and building layers
+  if (options.ground) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        const gval = options.ground[idx];
+        if (gval !== undefined && isWaterTile(gval)) {
+          obstacles.add(`${x},${y}`);
+        }
+      }
+    }
+  }
+  if (options.building) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        const bval = options.building[idx];
+        if (bval !== undefined && bval > 0) {
+          obstacles.add(`${x},${y}`);
+        }
+      }
+    }
+  }
 
   const units: BattleUnit[] = [
     ...options.playerUnits.map(u => ({ ...u, defending: u.defending ?? false, hasActed: false })),
