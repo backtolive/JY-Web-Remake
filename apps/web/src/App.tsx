@@ -51,6 +51,8 @@ export default function App(){
   const [regionCells,setRegionCells]=useState<RegionVisualCell[]>([]);
   const [projectedMap,setProjectedMap]=useState<ProjectedMap>();
   const [projectedMaps,setProjectedMaps]=useState<Record<string,ProjectedMap>>({});
+  const [sceneFileMap,setSceneFileMap]=useState<Record<string,string>>({});
+  const sceneLoadingRef=useRef<Set<string>>(new Set());
   const [regionBaseline,setRegionBaseline]=useState<RegionVisualCell[]>([]),[modelId,setModelId]=useState(''),[replacementInfo,setReplacementInfo]=useState('');
   const [regionNotes,setRegionNotes]=useState<string[]>([]);
   const [cameraView,setCameraView]=useState<CameraView>(VIEW_CAMERA),cameraViewRef=useRef<CameraView>(VIEW_CAMERA);
@@ -357,8 +359,12 @@ export default function App(){
         setProjectedMaps(maps);
         // Set the entry map's projected map as the active one
         if(maps[content.entry.mapId])setProjectedMap(maps[content.entry.mapId]);
+        // Store scene file mapping for lazy loading
+        if(bundle.sceneProjectedFiles)setSceneFileMap(bundle.sceneProjectedFiles);
+        else setSceneFileMap({});
       }else{
         setProjectedMaps({});
+        setSceneFileMap({});
       }
       if(projected&&(projected.width!==content.maps[content.entry.mapId]!.width||projected.height!==content.maps[content.entry.mapId]!.height))throw new Error('PROJECTED_MAP_SIZE');
       const cells:RegionVisualCell[]=Array.isArray(bundle?.assembled?.cells)?bundle.assembled.cells:[];
@@ -390,6 +396,27 @@ export default function App(){
       announce(projected?`完整地圖已載入：${projected.width}×${projected.height}，${projected.images.length} 個獨立圖片 ID；可用方向鍵持續探索。`:omitted?`本機地圖區域預覽已載入。${omitted} 種資源尚未呈現；碰撞仍依獨立地圖資料，空白處也可能無法通行。`:'本機地圖區域預覽已載入，使用明確定義的原創測試幾何。');
     }catch(cause){problem(cause);}finally{loading(false);if(regionInput.current)regionInput.current.value='';}
   }
+  /** Lazy-load a scene's projected map when the player enters it. */
+  const loadSceneProjected=useCallback(async(mapId:string)=>{
+    const fileName=sceneFileMap[mapId];
+    if(!fileName||sceneLoadingRef.current.has(mapId))return;
+    sceneLoadingRef.current.add(mapId);
+    try{
+      const response=await fetch(`/__local-scene/${fileName}`);
+      if(!response.ok)throw new Error('SCENE_FILE_NOT_FOUND');
+      const bundle=await response.json();
+      if(!bundle?.projectedMap)throw new Error('SCENE_PM_FORMAT');
+      const pm=await decodeProjectedMap(bundle.projectedMap);
+      setProjectedMaps(prev=>({...prev,[mapId]:pm}));
+    }catch{ /* Scene tile data unavailable; render without projected map. */ }
+    finally{sceneLoadingRef.current.delete(mapId);}
+  },[sceneFileMap]);
+  // Trigger lazy load when player enters a map without a projected map
+  useEffect(()=>{
+    if(!session?.state)return;
+    const mapId=session.state.mapId;
+    if(!projectedMaps[mapId]&&sceneFileMap[mapId])void loadSceneProjected(mapId);
+  },[session?.state.mapId,projectedMaps,sceneFileMap,loadSceneProjected]);
   const modelOptions=Array.from(new Set(regionCells.flatMap(c=>c.assets.filter(v=>v.asset.model).map(v=>v.asset.model!.assetId))));
   const selectedModel=modelOptions.includes(modelId)?modelId:modelOptions[0]??'';
   async function importReplacement(file?:File){

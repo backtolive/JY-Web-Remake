@@ -3,7 +3,7 @@ import type { Connect } from 'vite';
 import { readFile } from 'node:fs/promises';
 
 const localWorld = new URL('../../assets/generated/world-preview/world-fa9af52a0d2428da.local.json', import.meta.url);
-const localCombinedWorld = new URL('../../assets/generated/combined-world/combined-6380ce64899c341a.local.json', import.meta.url);
+const localCombinedWorld = new URL('../../assets/generated/combined-world/combined-e82a26e302ef9939.local.json', import.meta.url);
 const localOriginalSlice = new URL('../../assets/generated/mvp/original-slice-2718220d5738c3ea.local.json', import.meta.url);
 const localOriginalEvents = new URL('../../assets/generated/original-events/original-events-eebe8ed79d73518b.local.json', import.meta.url);
 
@@ -35,19 +35,40 @@ const serveLocalWorld: Connect.NextHandleFunction = (req, res, next) => {
     '/__local-original-events.json': localOriginalEvents,
   };
   const source = endpoints[url];
-  if (!source) return next();
-  if (req.headers.host !== '127.0.0.1:4173' && req.headers.host !== '127.0.0.1:5173') {
-    res.statusCode = 404;
-    return res.end();
+  if (source) {
+    if (req.headers.host !== '127.0.0.1:4173' && req.headers.host !== '127.0.0.1:5173') {
+      res.statusCode = 404;
+      return res.end();
+    }
+    void readFile(source).then(bytes => {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(bytes);
+    }, () => {
+      res.statusCode = 404;
+      res.end();
+    });
+    return;
   }
-  void readFile(source).then(bytes => {
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(bytes);
-  }, () => {
-    res.statusCode = 404;
-    res.end();
-  });
+  // Lazy-load scene projected map files: /__local-scene/{filename}
+  const sceneMatch = url.match(/^\/__local-scene\/(scene-projected-\d{3}-[a-f0-9]{8}\.local\.json)$/);
+  if (sceneMatch) {
+    if (req.headers.host !== '127.0.0.1:4173' && req.headers.host !== '127.0.0.1:5173') {
+      res.statusCode = 404;
+      return res.end();
+    }
+    const scenePath = new URL(`../../assets/generated/combined-world/${sceneMatch[1]}`, import.meta.url);
+    void readFile(scenePath).then(bytes => {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(bytes);
+    }, () => {
+      res.statusCode = 404;
+      res.end();
+    });
+    return;
+  }
+  next();
 };
 
 export default defineConfig({

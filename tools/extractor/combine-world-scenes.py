@@ -317,9 +317,7 @@ def main():
                              'toX': portal_x, 'toY': portal_y}],
             })
 
-    # Per-map projected maps: each map gets its own projected map with proper images
-    projected_maps = []
-    # World projected map
+    # World projected map (always included - needed for world rendering)
     world_layers = []
     sha = world['sha']
     data = world['data']
@@ -331,21 +329,23 @@ def main():
             'id': lid, 'projection': proj,
             'data': base64.b64encode(raw).decode(), 'sha256': sha(raw),
         })
-    projected_maps.append({
+    world_projected = {
         'mapId': world_map_id,
         'projectedMap': {
             'version': 1, 'width': 480, 'height': 480,
             'images': world['images'],
             'layers': world_layers,
         },
-    })
-    # Scene projected maps (only for full scenes with tile data)
+    }
+
+    # Scene projected maps: written as SEPARATE files for lazy loading
+    scene_projected_files = {}
     for sid in full_scene_ids:
         if sid not in scenes:
             continue
         ground_raw = struct.pack('<4096h', *scenes[sid]['ground'])
         building_raw = struct.pack('<4096h', *scenes[sid]['building'])
-        projected_maps.append({
+        scene_pm = {
             'mapId': scene_map_ids[sid],
             'projectedMap': {
                 'version': 1, 'width': 64, 'height': 64,
@@ -357,7 +357,8 @@ def main():
                      'data': base64.b64encode(building_raw).decode(), 'sha256': sha(building_raw)},
                 ],
             },
-        })
+        }
+        scene_projected_files[sid] = scene_pm
         print(f'  Scene {sid} projected map: {len(scenes[sid]["images"])} images, 64x64')
 
     pkg = {
@@ -378,16 +379,16 @@ def main():
 
     bundle = {
         'package': pkg,
-        'projectedMaps': projected_maps,
+        'projectedMaps': [world_projected],
+        'sceneProjectedFiles': {str(sid): scene_map_ids[sid] for sid in scene_projected_files},
         'previewNotes': [
             f'結合世界地圖（480×480）＋{len(all_entrances)} 個場景入口（RANGER.GRP 原版座標）。',
             f'完整場景（tile+NPC）：{", ".join(str(s) for s in full_scene_ids if s in scenes)}；其餘為佔位場景。',
-            f'Portals：世界→場景（原版入口位置）＋場景→世界（返回入口）。',
-            f'每張完整地圖有獨立 projected map（{len(projected_maps)} 個渲染層）。',
+            f'場景 tile 數據按需載入（scene-projected-{sid}.json）。',
             '3D 模型暫擱；事件未接入。',
         ],
         'provenance': {
-            'converterVersion': '0.2.0', 'confidence': 'Community Implementation',
+            'converterVersion': '0.3.0', 'confidence': 'Community Implementation',
             'worldEntry': list(world['entry']),
             'fullScenes': {str(sid): {'name': scenes[sid]['name'], 'entry': list(scenes[sid]['entry'])} for sid in full_scene_ids if sid in scenes},
             'totalSceneEntrances': len(all_entrances),
@@ -416,6 +417,16 @@ def main():
     if target.exists() and target.read_bytes() != serialized:
         raise ValueError('OUTPUT_CHANGED')
     target.write_bytes(serialized)
+
+    # Write scene projected maps as separate files for lazy loading
+    scene_files = {}
+    for sid, scene_pm in scene_projected_files.items():
+        scene_serialized = json.dumps(scene_pm, ensure_ascii=True, separators=(',', ':')).encode()
+        scene_target = out / f'scene-projected-{sid:03d}-{sha(scene_serialized)[:8]}.local.json'
+        scene_target.write_bytes(scene_serialized)
+        scene_files[str(sid)] = scene_target.name
+        print(f'  Scene {sid} file: {scene_target.name} ({len(scene_serialized)} bytes)')
+
     print(json.dumps({
         'destination': str(target.resolve()),
         'worldImages': len(world['images']),
@@ -423,6 +434,7 @@ def main():
         'totalSceneEntrances': len(all_entrances),
         'portals': len(maps[0]['portals']),
         'bytes': len(serialized),
+        'sceneFiles': scene_files,
     }))
 
 if __name__ == '__main__':
