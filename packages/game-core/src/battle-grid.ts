@@ -287,10 +287,13 @@ export function executeBattleAction(prev: BattleGridState, action: BattleAction)
       const art = unit.arts[action.artIndex ?? 0] ?? unit.arts[0];
       if (!art || !isInRange(unit, target, art.range)) return prev;
 
-      // Damage calculation: art damage + attack bonus - target defense
+      // Damage calculation (Community Implementation, based on KYS CalHurtValue structure):
+      // base = art damage + attack bonus; reduce by target defense; add ±20% variance
       const baseDamage = art.damage + Math.floor(unit.attack / 2);
+      const raw = baseDamage - target.defense;
+      const variance = 0.8 + Math.random() * 0.4; // ±20%
       const mitigation = target.defending ? 0.5 : 1;
-      const finalDamage = Math.max(1, Math.floor((baseDamage - target.defense) * mitigation));
+      const finalDamage = Math.max(1, Math.floor(raw * variance * mitigation));
       target.hp = Math.max(0, target.hp - finalDamage);
       unit.hasActed = true;
 

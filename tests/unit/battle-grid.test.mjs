@@ -156,11 +156,13 @@ describe('battle-grid', () => {
       });
       const next = executeBattleAction(state, { type: 'attack', unitId: 'p1', targetId: 'e1', artIndex: 1 });
       const e1 = next.units.find(u => u.id === 'e1');
-      // art/1 damage=40, attack bonus=15, total=55, minus defense 10 = 45
-      assert.equal(e1.hp, 80 - 45);
+      // art/1 damage=40, attack bonus=15, base=55, minus defense 10 = 45
+      // With ±20% variance: 36 to 54
+      const damage = 80 - e1.hp;
+      assert.ok(damage >= 36 && damage <= 54, `damage ${damage} out of range [36,54]`);
       assert.equal(next.log.length, 1);
       assert.equal(next.log[0].action, 'attack');
-      assert.equal(next.log[0].damage, 45);
+      assert.equal(next.log[0].damage, damage);
     });
 
     it('halves damage when target is defending', () => {
@@ -170,8 +172,9 @@ describe('battle-grid', () => {
       });
       const next = executeBattleAction(state, { type: 'attack', unitId: 'p1', targetId: 'e1', artIndex: 1 });
       const e1 = next.units.find(u => u.id === 'e1');
-      // 45 * 0.5 = 22.5 → floor = 22
-      assert.equal(e1.hp, 80 - 22);
+      // base 45 * 0.5 = 22.5, with ±20% variance: 18 to 27
+      const damage = 80 - e1.hp;
+      assert.ok(damage >= 18 && damage <= 27, `damage ${damage} out of range [18,27]`);
     });
 
     it('kills a unit when HP reaches 0', () => {
