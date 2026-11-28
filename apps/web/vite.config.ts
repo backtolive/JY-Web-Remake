@@ -3,6 +3,7 @@ import type { Connect } from 'vite';
 import { readFile } from 'node:fs/promises';
 
 const localWorld = new URL('../../assets/generated/world-preview/world-fa9af52a0d2428da.local.json', import.meta.url);
+const localCombinedWorld = new URL('../../assets/generated/combined-world/combined-c479d079b6102170.local.json', import.meta.url);
 const localOriginalSlice = new URL('../../assets/generated/mvp/original-slice-2718220d5738c3ea.local.json', import.meta.url);
 const localOriginalEvents = new URL('../../assets/generated/original-events/original-events-eebe8ed79d73518b.local.json', import.meta.url);
 
@@ -29,6 +30,7 @@ const serveLocalWorld: Connect.NextHandleFunction = (req, res, next) => {
   const url = req.url ?? '';
   const endpoints: Record<string, URL> = {
     '/__local-world.json': localWorld,
+    '/__local-combined-world.json': localCombinedWorld,
     '/__local-original-slice.json': localOriginalSlice,
     '/__local-original-events.json': localOriginalEvents,
   };

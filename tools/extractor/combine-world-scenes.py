@@ -217,6 +217,7 @@ def main():
     world_blocked = set(world['blocked'])
     def find_free(anchor, blocked_cells, width, height, exclude=frozenset()):
         ax, ay = anchor
+        anchor_parity = (ax + ay) % 2
         for radius in range(0, 12):
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
@@ -224,6 +225,8 @@ def main():
                     if (cx, cy) in exclude:
                         continue
                     if 0 <= cx < width and 0 <= cy < height and cy * width + cx not in blocked_cells:
+                        if (cx + cy) % 2 != anchor_parity:
+                            continue  # Unreachable via diagonal-only movement
                         return (cx, cy)
         return anchor
     for i, sid in enumerate(scene_ids):

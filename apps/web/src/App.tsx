@@ -113,14 +113,18 @@ export default function App(){
     const controller=new AbortController();
     async function bootstrap(){
       if(location.hostname==='127.0.0.1'&&['4173','5173'].includes(location.port)){
-        try{
-          const response=await fetch('/__local-world.json',{signal:controller.signal});
-          if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
-            const file=new File([await response.blob()],'world.local.json');
-            if(ticket===generation.current)await importRegionPreview(file);
-            return;
-          }
-        }catch{ /* A local preview can run without the generated world. */ }
+        // Try combined world first (has portals + NPCs + scenes), fall back to world-only.
+        const endpoints:[string,string][]=[['/__local-combined-world.json','combined-world.local.json'],['/__local-world.json','world.local.json']];
+        for(const [endpoint,name] of endpoints){
+          try{
+            const response=await fetch(endpoint,{signal:controller.signal});
+            if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
+              const file=new File([await response.blob()],name);
+              if(ticket===generation.current)await importRegionPreview(file);
+              return;
+            }
+          }catch{ /* A local preview can run without the generated world. */ }
+        }
       }
       if(ticket===generation.current)await start(mock,false,false);
     }
