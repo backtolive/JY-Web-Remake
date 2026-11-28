@@ -6,12 +6,6 @@
 import { bindControlledEventHost, resolveControlledEventContent } from '@jy/game-core';
 import type { ResolvedContent, ResolvedControlledEventContent, BoundControlledEventContent, GameMap } from '@jy/game-core';
 
-const EMPTY_RESOURCES = {
-  encounters: {},
-  animations: {},
-  characters: {},
-};
-
 /** Create a permissive dummy map that accepts any (x, y) location. */
 function dummyMap(id: string): GameMap {
   return { id, name: id, width: 9999, height: 9999, blocked: [], npcs: [], portals: [] };
@@ -22,13 +16,19 @@ export async function resolveOriginalEventsForHost(
   parsed: unknown,
 ): Promise<BoundControlledEventContent> {
   const content = await resolveControlledEventContent(parsed);
-  // Collect all map IDs referenced by the original events (entry + transitions).
+  // Collect all resource references from the events.
   const mapIds = new Set<string>([content.data.entry.mapId]);
-  for (const entry of Object.values(content.data.events)) {
+  const encounters: Record<string, { name: string }> = {};
+  const animations: Record<string, { name: string }> = {};
+  const characters: Record<string, { name: string }> = {};
+  for (const [id, entry] of Object.entries(content.data.events)) {
     for (const step of entry.steps) {
-      if (step.op === 'invoke' && step.command.kind === 'transition') {
-        mapIds.add(step.command.destination.mapId);
-      }
+      if (step.op !== 'invoke') continue;
+      const cmd = step.command;
+      if (cmd.kind === 'transition') mapIds.add(cmd.destination.mapId);
+      if (cmd.kind === 'battle') encounters[cmd.encounterId] = { name: cmd.encounterId };
+      if (cmd.kind === 'animation') animations[cmd.animationId] = { name: cmd.animationId };
+      if (cmd.kind === 'selection') for (const cid of cmd.candidates) characters[cid] = { name: cid };
     }
   }
   // Inject dummy maps for any virtual map IDs not in the host.
@@ -39,5 +39,6 @@ export async function resolveOriginalEventsForHost(
       ...Object.fromEntries([...mapIds].filter(id => !host.maps[id]).map(id => [id, dummyMap(id)])),
     },
   };
-  return bindControlledEventHost(content, augmentedHost, EMPTY_RESOURCES);
+  const resources = { encounters, animations, characters };
+  return bindControlledEventHost(content, augmentedHost, resources);
 }

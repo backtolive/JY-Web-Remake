@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const localWorld = new URL('../../assets/generated/world-preview/world-fa9af52a0d2428da.local.json', import.meta.url);
 const localOriginalSlice = new URL('../../assets/generated/mvp/original-slice-2718220d5738c3ea.local.json', import.meta.url);
+const localOriginalEvents = new URL('../../assets/generated/original-events/original-events-eebe8ed79d73518b.local.json', import.meta.url);
 
 /** Prevent Vite SPA fallback from returning index.html for shader file requests
  * (e.g. Babylon.js .glsl/.frag/.vert files). Without this, shader fetches get HTML
@@ -24,12 +25,19 @@ const notFoundForShaderFiles: Connect.NextHandleFunction = (req, res, next) => {
 };
 
 const serveLocalWorld: Connect.NextHandleFunction = (req, res, next) => {
-  if (req.method !== 'GET' || !['/__local-world.json','/__local-original-slice.json'].includes(req.url ?? '')) return next();
+  if (req.method !== 'GET') return next();
+  const url = req.url ?? '';
+  const endpoints: Record<string, URL> = {
+    '/__local-world.json': localWorld,
+    '/__local-original-slice.json': localOriginalSlice,
+    '/__local-original-events.json': localOriginalEvents,
+  };
+  const source = endpoints[url];
+  if (!source) return next();
   if (req.headers.host !== '127.0.0.1:4173' && req.headers.host !== '127.0.0.1:5173') {
     res.statusCode = 404;
     return res.end();
   }
-  const source = req.url === '/__local-original-slice.json' ? localOriginalSlice : localWorld;
   void readFile(source).then(bytes => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
