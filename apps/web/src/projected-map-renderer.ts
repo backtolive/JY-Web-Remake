@@ -17,6 +17,14 @@ import type {ProjectedModelBinding} from '../../../packages/game-data/src/projec
 
 export function createProjectedMapRenderer(scene:Scene,map:ProjectedMap,x:number,y:number){
   const meshes=new Map<string,{mesh:Mesh;material:StandardMaterial;texture:Texture}>();let lastX=-1,lastY=-1;
+  // Preload every tile texture up front so tiles appear instantly when the visibility
+  // window shifts on a move (no async load-in flicker at the window edge).
+  const textures=new Map<string,Texture>();
+  const textureLoads=map.images.map(image=>new Promise<void>((resolve,reject)=>{
+    const texture=new Texture(image.dataUri,scene,true,true,Texture.NEAREST_SAMPLINGMODE,()=>resolve(),()=>reject(new Error('PROJECTED_TEXTURE')));
+    texture.hasAlpha=true;
+    textures.set(image.assetId,texture);
+  }));
   type ModelGroup={binding:ProjectedModelBinding;container?:AssetContainer;ready:Promise<void>;cells:{x:number;y:number}[];instances:Map<string,TransformNode>};
   const modelGroups=new Map<string,ModelGroup>();
   function syncModels(group:ModelGroup){
@@ -33,11 +41,11 @@ export function createProjectedMapRenderer(scene:Scene,map:ProjectedMap,x:number
       group.instances.set(key,parent);
     }
   }
-  scene.onDisposeObservable.add(()=>{for(const group of modelGroups.values())group.container?.dispose();modelGroups.clear();});
+  scene.onDisposeObservable.add(()=>{for(const group of modelGroups.values())group.container?.dispose();modelGroups.clear();for(const t of textures.values())t.dispose();textures.clear();});
   function update(x:number,y:number){
     if(x===lastX&&y===lastY)return [];
     lastX=x;lastY=y;const groups=visibleProjectedTiles(map,x,y),pending:Promise<void>[]=[];
-    for(const [key,item] of meshes)if(!groups.has(key)){item.mesh.dispose();item.material.dispose();item.texture.dispose();meshes.delete(key);}
+    for(const [key,item] of meshes)if(!groups.has(key)){item.mesh.dispose();item.material.dispose();meshes.delete(key);}
     for(const [key,group] of modelGroups)if(!groups.has(key)){for(const parent of group.instances.values())parent.dispose();group.container?.dispose();modelGroups.delete(key);}
     for(const [key,group] of groups){
       const binding=map.models?.find(b=>b.layerId===map.layers[group.layer]!.id&&b.tileValue===group.image.tileValue);
@@ -61,18 +69,21 @@ export function createProjectedMapRenderer(scene:Scene,map:ProjectedMap,x:number
         }
         data.positions=positions;data.normals=[0,1,0,0,1,0,0,1,0,0,1,0];data.uvs=[0,1,1,1,1,0,0,0];data.indices=[0,2,1,0,3,2];data.applyToMesh(mesh);
         const material=new StandardMaterial('material-'+image.assetId,scene);material.disableLighting=true;material.diffuseColor=Color3.White();material.emissiveColor=Color3.White();material.specularColor=Color3.Black();material.backFaceCulling=false;
-        let texture!:Texture;
-        pending.push(new Promise<void>((resolve,reject)=>{texture=new Texture(image.dataUri,scene,true,true,Texture.NEAREST_SAMPLINGMODE,()=>resolve(),()=>reject(new Error('PROJECTED_TEXTURE')));}));
-        texture.hasAlpha=true;material.diffuseTexture=texture;material.useAlphaFromDiffuseTexture=true;material.transparencyMode=1;
+        const texture=textures.get(image.assetId)!;
+        material.diffuseTexture=texture;material.useAlphaFromDiffuseTexture=true;material.transparencyMode=1;
         mesh.material=material;mesh.isPickable=false;mesh.checkCollisions=false;mesh.alwaysSelectAsActiveMesh=true;
         item={mesh,material,texture};meshes.set(key,item);
       }
       const matrices=new Float32Array(group.cells.length*16);
-      group.cells.forEach((cell,i)=>{const point=projectedWorldPoint(cell.x,cell.y);Matrix.Translation(point.x,(cell.x+cell.y)*.00001,point.z).copyToArray(matrices,i*16);});
+      // Depth-sort tiles by diagonal distance. The per-tile Y offset (0.0002) must
+      // exceed the depth-buffer resolution (~6e-5 for the [0.1,1000] clip range) or
+      // adjacent isometric diamonds Z-fight and flicker as the camera lerps on each
+      // move; it must stay below the layer step (0.03) so layer order is preserved.
+      group.cells.forEach((cell,i)=>{const point=projectedWorldPoint(cell.x,cell.y);Matrix.Translation(point.x,(cell.x+cell.y)*.0002,point.z).copyToArray(matrices,i*16);});
       item.mesh.thinInstanceSetBuffer('matrix',matrices,16,true);
     }
     return pending;
   }
-  const ready=Promise.all(update(x,y)).then(()=>{});
+  const ready=Promise.all([...textureLoads,...update(x,y)]).then(()=>{});
   return {ready,update(x:number,y:number){for(const promise of update(x,y))void promise.catch(()=>{});}};
 }

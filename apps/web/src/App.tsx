@@ -113,6 +113,16 @@ export default function App(){
   useEffect(()=>{
     const ticket=++generation.current;
     const controller=new AbortController();
+    /** Fetch the local original events package and load it without opening the panel. */
+    async function loadLocalOriginalEvents(){
+      try{
+        const response=await fetch('/__local-original-events.json',{signal:controller.signal});
+        if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
+          const file=new File([await response.blob()],'original-events.local.json');
+          if(ticket===generation.current)await importOriginalEvents(file,true);
+        }
+      }catch{ /* The preview runs without the original events package if it is absent. */ }
+    }
     async function bootstrap(){
       if(location.hostname==='127.0.0.1'&&['4173','5173'].includes(location.port)){
         // Try combined world first (has portals + NPCs + scenes), fall back to world-only.
@@ -123,6 +133,9 @@ export default function App(){
             if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
               const file=new File([await response.blob()],name);
               if(ticket===generation.current)await importRegionPreview(file);
+              // Auto-load the original events package (local preview only) so NPC
+              // interactions trigger the correct KDEF dialogues without a manual pick.
+              if(name==='combined-world.local.json'&&ticket===generation.current)void loadLocalOriginalEvents();
               return;
             }
           }catch{ /* A local preview can run without the generated world. */ }
@@ -181,7 +194,7 @@ export default function App(){
       return;
     }
     send({type:'INTERACT',npcId:npc.id});
-  },[send]);
+  },[send,originalEvents]);
   useEffect(()=>{
     const movement=createMovementController(direction=>send({type:'MOVE',direction}),
       ()=>!!sessionRef.current&&!busyRef.current&&!sessionRef.current.state.cursor&&!observed673Ref.current?.state.original.event.cursor&&!controlledDemoRef.current&&unifiedRef.current?.state.mode!=='controlled',
@@ -308,14 +321,14 @@ export default function App(){
     }).catch(cause=>{if(cause instanceof ContentError)setModDiagnostics(cause.diagnostics.map(diagnostic=>`${diagnostic.code} ${diagnostic.path}: ${diagnostic.message}`));problem(cause);})
     .finally(()=>{loading(false);});
   }
-  async function importOriginalEvents(file?:File){
+  async function importOriginalEvents(file?:File,auto=false){
     if(!file)return;loading(true);setError('');
     try{
       if(file.size>32_000_000)throw new Error('預覽包超過 32 MB，請選擇轉換工具產生的 original.jy.events 內容包。');
       const parsed=JSON.parse(await file.text());
       if(parsed?.schemaVersion!==3||parsed?.id!=='original.jy.events'||parsed?.classification!=='original-derived')throw new Error('請選擇有效的 original.jy.events 受控事件包（由 convert_original_events_generic 產生）。');
       const content=await resolveControlledEventContent(parsed);
-      setOriginalEvents(content);setShowOriginalEvents(true);
+      setOriginalEvents(content);if(!auto)setShowOriginalEvents(true);
       // Bind to host for unified session integration (MVP: events become part of game save).
       if(sessionRef.current){
         const bound=await resolveOriginalEventsForHost(sessionRef.current.content, parsed);

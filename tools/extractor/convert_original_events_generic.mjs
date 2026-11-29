@@ -213,7 +213,9 @@ function loadSceneSlots() {
   for (let scene = 0; scene < sceneCount; scene++) {
     for (let slot = 0; slot < ALLDEF_SLOTS_PER_SCENE; slot++) {
       const offset = (scene * ALLDEF_SLOTS_PER_SCENE + slot) * ALLDEF_BYTES_PER_SLOT;
-      const eventId = buf.readInt16LE(offset); // field 0 = event ID
+      // field 2 (offset 4) is the NPC dialogue event ID (kys_main.pas
+      // CallEvent(DData[scene,slot,2])); field 0 is a flag (0..1), not an event.
+      const eventId = buf.readInt16LE(offset + 4);
       if (eventId > 0) slots[`${scene}/${slot}`] = eventId;
     }
   }
@@ -991,8 +993,8 @@ export function buildOriginalEventsContent() {
     // Scene transition: writes the current scene ID when a transition command resolves.
     // The -2 (current scene) slot refs compose their key from this value via keyFrom.
     sceneTransition: { domain: 'original.jy:current-scene', key: 'original.jy:scene/current' },
-    // Scene slot → event ID mapping (ALLDEF.GRP field 0). Read-only reference for the
-    // preview to simulate NPC interactions: "scene/slot" → eventId.
+    // Scene slot → event ID mapping (ALLDEF.GRP DData field 2, the CallEvent target).
+    // Read-only reference for the preview to simulate NPC interactions: "scene/slot" → eventId.
     sceneSlots: sceneSlotData.slots,
     // Per-role magic arrays from RANGER.GRP (CanEquip magic level rule seed data).
     roleMagic: roleMagicData.roles,

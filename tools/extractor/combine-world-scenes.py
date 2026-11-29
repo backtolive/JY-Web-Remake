@@ -124,9 +124,13 @@ def load_scene(root, scene_id):
             'dataUri': 'data:image/png;base64,' + base64.b64encode(image).decode(),
         })
     blocked = [y * 64 + x for y in range(64) for x in range(64) if building[y * 64 + x] != 0]
-    # NPC positions from ALLDEF scene slots (200 slots × 11 int16 fields)
-    # Slot position in 64x64 grid: x = slot % 64, y = slot // 64
-    # Only slots with non-zero event ID (field 0) are NPC triggers
+    # NPC positions from ALLDEF DData[scene, slot, field] (200 slots × 11 int16).
+    # Per kys_main.pas interaction logic (CallEvent(DData[scene,slot,2])):
+    #   f2  = NPC dialogue event ID (the event triggered on interaction)
+    #   f9  = x coordinate (0..57)
+    #   f10 = y coordinate (0..56)
+    # NPCs may stand on building tiles (inside buildings), so we do NOT skip blocked
+    # cells — reachability is handled by game interaction logic, not here.
     alldef_view = struct.unpack('<' + str(len(alldef) // 2) + 'h', alldef)
     npcs = []
     scene_alldef_offset = scene_id * 2200  # 200 slots * 11 fields
@@ -134,12 +138,11 @@ def load_scene(root, scene_id):
         field_offset = scene_alldef_offset + slot * 11
         if field_offset + 11 > len(alldef_view):
             break
-        event_id = alldef_view[field_offset]
+        event_id = alldef_view[field_offset + 2]  # f2: dialogue event
         if event_id > 0:
-            nx = slot % 64
-            ny = slot // 64
-            # Skip if blocked
-            if building[ny * 64 + nx] == 0:
+            nx = alldef_view[field_offset + 9]     # f9: x
+            ny = alldef_view[field_offset + 10]    # f10: y
+            if 0 <= nx < 64 and 0 <= ny < 64:
                 npcs.append({'slot': slot, 'x': nx, 'y': ny, 'event': event_id})
     # Entry: nudge the RANGER entrance to a free, non-NPC cell so portals/destinations are walkable.
     blocked_set = set(blocked)
@@ -274,7 +277,12 @@ def main():
         print('  Only listed scene-ids get full tile data + NPCs (default: 1,53).')
         sys.exit(1)
     root = Path(sys.argv[1])
-    full_scene_ids = [int(x) for x in sys.argv[2:]] if len(sys.argv) > 2 else [1, 53]
+    if len(sys.argv) > 2 and sys.argv[2] == 'all':
+        full_scene_ids = None  # all scenes with valid world entrances
+    elif len(sys.argv) > 2:
+        full_scene_ids = [int(x) for x in sys.argv[2:]]
+    else:
+        full_scene_ids = [1, 53]
     out = Path('assets/generated/combined-world')
 
     print(f'Loading world map...')
@@ -284,13 +292,19 @@ def main():
     # Load ALL scene entrances from RANGER.GRP (original positions)
     all_entrances = load_scene_entrances(root)
     print(f'  {len(all_entrances)} scenes with world entrances')
+    if full_scene_ids is None:
+        full_scene_ids = [s for s, wx, wy, sx, sy, exit_points, name in all_entrances]
+        print(f'  "all" -> {len(full_scene_ids)} full scenes')
 
     # Load full tile data only for specified scenes
     scenes = {}
     for sid in full_scene_ids:
-        print(f'Loading scene {sid} (full)...')
-        scenes[sid] = load_scene(root, sid)
-        print(f'  scene {sid}: {len(scenes[sid]["images"])} images')
+        try:
+            print(f'Loading scene {sid} (full)...')
+            scenes[sid] = load_scene(root, sid)
+            print(f'  scene {sid}: {len(scenes[sid]["images"])} images')
+        except Exception as e:
+            print(f'  scene {sid}: SKIPPED ({e})')
 
     # Build combined content package
     pid = 'local.original.combined-world'
@@ -444,7 +458,7 @@ def main():
         'sceneProjectedFiles': {scene_map_ids[sid]: f'scene-projected-{sid:03d}-{sha(json.dumps(scene_projected_files[sid], ensure_ascii=True, separators=(",",":")).encode())[:8]}.local.json' for sid in scene_projected_files},
         'previewNotes': [
             f'結合世界地圖（480×480）＋{len(all_entrances)} 個場景入口（RANGER.GRP 原版座標）。',
-            f'完整場景（tile+NPC）：{", ".join(str(s) for s in full_scene_ids if s in scenes)}；其餘為佔位場景。',
+            f'完整場景（tile+NPC）：{sum(1 for s in full_scene_ids if s in scenes)} 個；其餘為佔位場景。',
             f'場景 tile 數據按需載入（scene-projected-{sid}.json）。',
             '3D 模型暫擱；事件未接入。',
         ],

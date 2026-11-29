@@ -8,9 +8,12 @@ export const projectedWorldPoint=(x:number,y:number)=>({x,y:0,z:y*PROJECTED_GRID
 /** Same source pixel basis for ground and upright images; only their depth differs. */
 export function projectedImageOffset(image:{xOffset:number;yOffset:number},px:number,py:number,projection:'ground'|'billboard',layer=0){
   const sx=px-image.xOffset,sy=py-image.yOffset+8;
-  if(projection==='ground')return {...projectedWorldPoint((sx/18+sy/9)/2,(sy/9-sx/18)/2),y:layer*.002};
+  // Layer step (0.03) must exceed the max per-tile depth-sort offset (126 * 0.0002
+  // = 0.0252 for a 64x64 map) so a building layer always renders above the ground
+  // layer regardless of tile position.
+  if(projection==='ground')return {...projectedWorldPoint((sx/18+sy/9)/2,(sy/9-sx/18)/2),y:layer*.03};
   const {alpha,beta}=VIEW_CAMERA,dx=sx*Math.SQRT2/36,dy=sy*Math.SQRT2*Math.cos(beta)/18;
-  return {x:-Math.sin(alpha)*dx+Math.cos(alpha)*Math.cos(beta)*dy,y:-Math.sin(beta)*dy+layer*.002,z:Math.cos(alpha)*dx+Math.sin(alpha)*Math.cos(beta)*dy};
+  return {x:-Math.sin(alpha)*dx+Math.cos(alpha)*Math.cos(beta)*dy,y:-Math.sin(beta)*dy+layer*.03,z:Math.cos(alpha)*dx+Math.sin(alpha)*Math.cos(beta)*dy};
 }
 /** Orthographic projection of world X/Z onto screen X/Y (screen Y grows down). */
 export function cameraGroundProjection(view:CameraView){

@@ -1,9 +1,20 @@
 # 待辦
 
-- [x] Mock 交換事件接續隊伍狀態，驗證扣料發獎、失敗回滾及存讀檔。見 [決策紀錄](decisions/0063-mock-exchange.md)。
-- [x] 將測試面板入口接到地圖 NPC 與遊戲行囊：game HUD 新增「測試」按鈕（原版事件包載入後顯示）；行囊面板新增「開啟測試面板」按鈕。
+## 2026-11-29：地板閃動修正＋全場景 NPC 位置與事件對話接入
+
+- [x] 地板閃動修正：`projected-map-renderer.ts` tile Y step `0.00001`→`0.0002`（depth-buffer 解析度 ~6e-5 的 3.3×）＋`view-controls.ts` layer step `0.002`→`0.03`（> 最大 tile 偏移 0.0252 維持層序）＋map 載入預載全部 tile 材質；E2E 場景 1 移動中 5 張連續截圖地板 stable（無 Z-fighting）。
+- [x] 全場景 NPC 位置修正：`combine-world-scenes.py` `load_scene` 依 `kys_main.pas:2316-2323` 改用 f9（x）／f10（y）（舊用 slot%64/slot//64 錯）；移除 blocked-cell skip（室內 NPC 保留）；504 NPCs（場景 1：11、場景 53：2、場景 70：10）。
+- [x] NPC 對話事件映射：`convert_original_events_generic.mjs` `loadSceneSlots` 由 field 0（flag）改 field 2（事件 ID，offset+4）；內容包 `sceneSlots` 516 筆；E2E 場景 1 slot 16→事件 937（shopkeeper）、slot 0→事件 664（innkeeper）映射正確。
+- [x] NPC_POSITION 驗證放寬：`content.ts` 原要求 NPC 在非 blocked 格；室內 NPC 站建築格（107/504）互動依相鄰格（`runtime.ts` 曼哈頓 1），改只檢查 grid 邊界。
+- [x] 原版事件包自動載入：`App.tsx` bootstrap 載入 combined world 後自動 fetch `/__local-original-events.json`（local preview only，`auto=true` 不開啟面板）；20MB 包 2s 內載入。
+- [x] `interact` stale closure 修正：useCallback 依賴 `[send]`→`[send,originalEvents]`（原初始 null 被捕捉致 NPC 互動走 Mock 通用路徑）；E2E 按 E 觸發 KDEF 事件非 Mock。
+- [x] previewNotes 修正：`combine-world-scenes.py` 完整場景清單（329 字）超 200 字上限（`REGION_NOTES`），改顯示數量；重生成 combined world hash `91be1378826116b6`（80 maps、235 portals、504 NPCs）。
+- [ ] 結合包自足化：NPC `eventId` 欄仍為 `npc-placeholder`（互動走 Web `sceneSlots` 映射→原版事件包，非 runtime 通用 INTERACT）；需將 KDEF 事件/對話入結合包使 `npc.eventId` 指真實事件。
 
 ## 2026-11-25：通用事件轉換管線與 Runtime 擴展
+
+- [x] Mock 交換事件接續隊伍狀態，驗證扣料發獎、失敗回滾及存讀檔。見 [決策紀錄](decisions/0063-mock-exchange.md)。
+- [x] 將測試面板入口接到地圖 NPC 與遊戲行囊：game HUD 新增「測試」按鈕（原版事件包載入後顯示）；行囊面板新增「開啟測試面板」按鈕。
 
 - [x] 為受控事件新增 `branch` 步驟（條件＋yes／no 目標）與 JUMP_TARGET 驗證；為決策引擎新增 `keyFrom` 動態 key、`patchList` 稀疏清單效果、`listSize` 條件，各補專責單元測試並匯出 `decision-condition.schema.json`。見 [ADR 0064](decisions/0064-generic-event-conversion-pipeline.md)。
 - [x] 建立 `tools/extractor/convert_original_events_generic.mjs`：54-opcode 證據映射表（Tier 1 本地 DOS／Tier 2 社群 Pascal）、word offset→step index 分支重映射、TALK 對話抽取、14 個未證 opcode 的逐事件阻擋診斷；本機輸出 732 轉換／286 阻擋／1,822 對話，內容包通過 `resolveControlledEventContent` 全驗證。

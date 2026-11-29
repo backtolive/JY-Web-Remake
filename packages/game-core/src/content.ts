@@ -137,7 +137,9 @@ export async function resolveContent(input: unknown[], settings: Record<string, 
     for (const npc of map.npcs) {
       if (!npc.id.startsWith(owner.get(map.id)!.manifest.id + ':') || npcIds.has(npc.id) || allIds.has(npc.id)) fail('NPC_ID', npc.id, 'Invalid namespace or duplicate ID');
       npcIds.add(npc.id);
-      if (!isInside(map, npc.x, npc.y) || map.blocked.includes(npc.y * map.width + npc.x)) fail('NPC_POSITION', npc.id, 'NPC outside walkable grid');
+      // Indoor NPCs stand on building (blocked) tiles; reachability is handled by
+      // proximity interaction, so only the grid bounds are enforced here.
+      if (!isInside(map, npc.x, npc.y)) fail('NPC_POSITION', npc.id, 'NPC outside grid');
       const cell = `${npc.x},${npc.y}`;
       if (occupied.has(cell)) fail('NPC_POSITION', npc.id, 'NPC overlap');
       occupied.add(cell); requireRef(events, npc.eventId, map.id);
