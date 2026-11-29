@@ -1,6 +1,17 @@
 # 進度 — 2026-11-29
 
-## 2026-11-29：世界↔場景門道幾何＋方向鍵重映射（最新）
+## 2026-11-29：原版 TScence 門道幾何（世界入口解析＋原始出口點）（最新）
+
+Phase: Phase 7 apps/web 可操作切片。Status: **世界入口依「門→道路」解析（局部開放度啟發式）；場景出口改用原版 RANGER.GRP TScence 記錄的 ExitY/ExitX 陣列（3 點、有寬度、特定座標，非 64×64 邊界）**
+- Completed Tasks: 解讀 `references/kys-jedisdl/kys_type.pas` 的 `TScence` 記錄結構（52B）：field[10-13]=MainEntrance（世界門 2 點）、field[14-15]=Entrance（場景內入口）、field[16-18]=ExitY[0..2]（實為 X 座標）、field[19-21]=ExitX[0..2]（實為 Y 座標）、field[22-25]=Jump。座標慣例經驗證：位置 (X,Y)=(第一欄,第二欄)；出口點 (X,Y)=(field[16+i],field[19+i])（Pascal 命名 Y/X 與實際用法相反）。`combine-world-scenes.py` 新增 `resolve_world_entrance(wx,wy,world_blocked)`——世界門（通常在建築格）解析為門前道路格：取相鄰自由格（四向）中**局部開放度最高**（7×7 窗自由格計數）者（主道路最開放）；驗證 3 案例全對（河洛客棧 (359,228)→(359,229)、主角的家 (356,235)→(357,235)、福威鏢局 (368,258)→(369,258)）。`load_scene_entrances` 改提取原始出口點（3 點）；`make_exit_portals` 改用原始出口點（被擋則 nudge），取代舊的 64×64 邊界走廊量測。重生成 combined world（新 hash `ba15b88f3915fefa`）：5 場景世界入口 (359,229)(176,221)(330,196)(329,237)(357,235)、出口點 2/2/3/3/1 格。`vite.config.ts` 指向新檔。
+- Files Changed: `tools/extractor/combine-world-scenes.py`、`apps/web/vite.config.ts`、docs。
+- Tests Executed: 單元 200/200（concurrency=2）；web typecheck；schema:check；web build；瀏覽器 E2E（4173，場景 70 主角的家＋場景 1 河洛客棧）。
+- Test Results: 全通過。E2E：場景 70 入口 (44,29)→右行 1 格到原始出口 (45,29)→傳回世界 (357,235)，再右行正常移動 (358,235)（無重觸發）；場景 1 入口 (23,53)→南行 3 格到原始出口 (23,56)→傳回世界 (359,229)。80 個 map 全 portal 驗證 0 問題。
+- Research Findings: `TScence` 記錄提供**明確的場景出口 3 點**（ExitY/ExitX 陣列），非需計算的邊界——場景 1 (24,56)(23,56)、場景 53 (21,56)(22,56)、場景 55 (29,50)(30,50)(31,50)、場景 63 (19,49)(20,49)(21,49)、場景 70 (45,29)，全為自由格。世界門（MainEntrance）通常在建築格，需解析到門前道路格（偏移 1 格，方向依道路開放度）。場景 70 實際 tile 範圍 64×57（底部 7 列空白），印證「場景未必撲滿 64×64」。
+- Known Limitations: 世界入口解析為 Inferred 啟發式（局部開放度），非原版明確數據（原版無「道路格」欄位，門→道路為推論）；出口點為 Original（TScence ExitY/ExitX）；出口點若被擋（NPC/建築）會 nudge 到鄰近自由格。
+- Next Recommended Tasks: ① 更多完整場景（依世界入口可達性）；② 戰鬥動畫；③ 武功 MP 成本；④ 敵方巡邏/脫困行為；⑤ 場景內 NPC 事件接入。
+
+## 2026-11-29：世界↔場景門道幾何＋方向鍵重映射
 
 Phase: Phase 7 apps/web 可操作切片。Status: **方向鍵改依原版座標軸（上=北/下=南/左=西/右=東，畫面呈斜向）；場景→世界出口改為邊界處一排 portal（寬度依原始地圖走廊量測）；世界→場景入口與出口分離**
 - Completed Tasks: `view-controls.ts` 方向鍵從「畫面空間→旋轉為 grid」改為**直接映射原版 grid 軸**（`keyGridDirection`：W/↑=north、S/↓=south、A/←=west、D/→=east；雙鍵和弦產四 grid 對角），相機旋轉不再影響鍵方向；`createMovementController` 改以 `Set` 持鍵、`direction()` 直接合成 grid 方向（`_getView` 參數保留但不再用於鍵映射）；`App.tsx` 鍵盤提示改「依原版座標軸移動（上=右上、下=左下、左=左上、右=右下）」。`combine-world-scenes.py` 新增 `make_exit_portals(entry_x, entry_y, blocked, npc_cells, ...)`——出口為**邊界處一排 portal**（方向自動依入口最靠近的邊界判斷：下緣→水平、右緣→垂直；寬度=入口處走廊寬度，依原始 ALLSIN 建築層量測，clamp [3,7]；排置於最近自由邊界列、以入口垂直座標為中心），世界→場景入口維持 RANGER.GRP 位置（門內），與出口分離避免立即重觸發。重生成 combined world（新 hash `39e7bc1d5b6e8266`）：場景 1 出口 5 格 (21-25,63)、場景 53 5 格 (19-23,63)、場景 55 3 格 (29-31,63)、場景 63 7 格 (17-23,63)、場景 70 3 格 (63,28-30)（右緣垂直）。`vite.config.ts` 指向新 combined world。更新 2 個 view-controls 測試（鍵→grid 軸、相機無關）。

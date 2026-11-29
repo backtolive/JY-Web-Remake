@@ -53,6 +53,7 @@
 - [x] 敵方 AI BFS 路徑搜尋：`bfsDistances` 距離場（障礙＋存活單位不可通行）；`enemyAIAction` 選 BFS 距離最小的移動，無改善則防禦；4 個新單元測試（195/195 通過）；E2E 確認舊貪心震荡已消失、死胡同口袋穩定防禦。
 - [x] CalHurtValue 傷害公式移植：`calculateBattleDamage` 依 kys_battle.pas（att=attack+damage/3、def=defense*2、±19 隨機、距離折扣 3%/格上限 10、att/10 保底、≤0→1–10、上限 9999）；防禦 ×0.5 維持 Community Implementation；5 個新單元測試（200/200 通過）；E2E 場景 70 驗證（掌法 7 傷害、敵方 6 傷害）。未移植（無數據）：Knowledge／MagicType 屬性／Hurt 折扣／武器防具內功。
 - [x] 世界↔場景門道幾何＋方向鍵重映射：方向鍵改依原版座標軸（`keyGridDirection`：W/↑=north、S/↓=south、A/←=west、D/→=east，雙鍵和弦產四 grid 對角，相機旋轉不影響鍵方向）；`createMovementController` 改以 `Set` 持鍵、直接合成 grid 方向；場景→世界出口改為**邊界處一排 portal**（`make_exit_portals`：方向自動依入口最靠近邊界判斷、寬度=入口處走廊寬度依 ALLSIN 建築層量測 clamp[3,7]、排置最近自由邊界列）；世界→場景入口維持 RANGER.GRP 位置與出口分離；重生成 combined world（hash `39e7bc1d5b6e8266`，5 場景出口 5/5/3/7/3 格）；更新 2 個 view-controls 測試（200/200 通過）；E2E 場景 53（入口 (21,54)→南行 (21,63) 出口排傳回世界 (175,221)；繞行左端 (19,63) 亦傳回；無立即重觸發）。出口寬度為 Inferred（原版無門道寬度欄位）。
+- [x] 原版 TScence 門道幾何（世界入口解析＋原始出口點）：解讀 `kys_type.pas` `TScence` 記錄（field[10-13]=MainEntrance 世界門、field[14-15]=Entrance 場景入口、field[16-21]=ExitY/ExitX 出口 3 點）；`resolve_world_entrance` 以**局部開放度**（7×7 窗自由格計數）將世界門（建築格）解析到門前道路格（驗證 3 案例全對）；`make_exit_portals` 改用**原始出口點**（ExitY/ExitX 陣列，非 64×64 邊界）；重生成 combined world（hash `ba15b88f3915fefa`，5 場景世界入口 (359,229)(176,221)(330,196)(329,237)(357,235)、出口 2/2/3/3/1 格）；E2E 場景 70（入口 (44,29)→右行到原始出口 (45,29)→傳回世界 (357,235)）＋場景 1（入口 (23,53)→南行到原始出口 (23,56)→傳回世界 (359,229)）；200/200 通過。世界入口解析為 Inferred（門→道路推論）；出口點為 Original（TScence）。
 
 ## 2026-11-19：opcode 3 新參數形狀的事件 581 比對
 
