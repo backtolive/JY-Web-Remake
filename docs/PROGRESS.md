@@ -1,6 +1,17 @@
 # 進度 — 2026-11-29
 
-## 2026-11-29：敵方 AI BFS 路徑搜尋（最新）
+## 2026-11-29：CalHurtValue 傷害公式移植（最新）
+
+Phase: Phase 5 戰鬥子系統。Status: **傷害計算由 ±20% 佔位改為 kys_battle.pas `CalHurtValue` 移植（Source Confirmed 步驟）**
+- Completed Tasks: `battle-grid.ts` 新增 `calculateBattleDamage(attacker, target, art)`——att = attack + floor(art.damage/3)；def = defense*2；result = att - def + rand(20)-rand(20)；距離折扣 min(10, 曼哈頓)*3%/格；floor = max(result, att div 10 + rand(10)-rand(10))；≤0 → rand(10)+1；上限 9999；防禦 ×0.5 維持為 Community Implementation 層。5 個新單元測試（確定性 stub Math.random：基礎+距離折扣、adjacent 無折扣、dis=10 上限、最低 1 傷害、att div 10 floor）；更新 2 個既有傷害範圍斷言（[4,42]／防禦 [2,21]）。
+- Files Changed: `packages/game-core/src/battle-grid.ts`、`tests/unit/battle-grid.test.mjs`、docs。
+- Tests Executed: 單元 200/200（concurrency=2）；web typecheck；web build；瀏覽器 E2E（場景 70 主角的家）。
+- Test Results: 全通過。E2E：3 回合內接近並攻擊，日志「R3 主角 使用 掌法 攻擊 測試敵人，造成 7 傷害」「R3 測試敵人 使用 普通攻擊 攻擊 主角，造成 6 傷害」（公式合理範圍）。
+- Research Findings: `CalHurtValue`（bolstycjw/kys-jedisdl kys_battle.pas L2134-2244）完整公式已解讀：含 team Knowledge 加成（k*3 div 2／k*3）、MagicType 屬性（Fist/Sword/Knife/Unusual 雙邊加算）、Hurt 損傷折扣（(100-Hurt div 2)/100 雙邊）、武器/防具/內功加算（防具內功加 def 有原版 bug：加到 att）、±19 隨機、距離折扣 3%/格（上限 dis=10）、att div 10 保底、≤0 時 1–10 隨機、上限 9999。`CalHurtRole` 同時揭露 MP 成本公式 `NeedMP * ((level+1) div 2)` 與 MP 不足時降級 `level := CurrentMP div NeedMP * 2`。
+- Known Limitations: 未移植部分（內容包無數據，標 Unknown）：team Knowledge、MagicType 屬性、Hurt 折扣、武器/防具/內功加成；MP 成本需 RStyles.NeedMP（RANGER.GRP 武功表僅解碼 damage@36/range@64，NeedMP 偏移未知）；防禦 ×0.5 非原版（原版選單為「等待」非防禦）。
+- Next Recommended Tasks: ① RANGER.GRP 武功表 NeedMP 偏移研究（解開 MP 成本）；② 從世界入口可達性增加完整場景；③ 戰鬥動畫；④ 敵方巡邏/脫困行為；⑤ 武器/防具數據提取接入。
+
+## 2026-11-29：敵方 AI BFS 路徑搜尋
 
 Phase: Phase 5 戰鬥子系統。Status: **敵方 AI 以 BFS 距離場替代貪心曼哈頓方向，可繞過地形牆；無改善移動時防禦**
 - Completed Tasks: `battle-grid.ts` 新增 `bfsDistances(state, fx, fy, excludeUnitId?)`（BFS 距離場，障礙＋存活單位不可通行，-1 表示不可達）；`enemyAIAction` 重寫——攻擊優先（任一武功在範圍內），否則在 `getAvailableActions` 的移動中選 BFS 距離最小者（排除自身單位格），無改善則防禦；4 個新單元測試（開放地形 Manhattan 一致、繞牆距離場、AI 繞牆偏移、被圍時防禦）。

@@ -253,6 +253,42 @@ export function getAvailableActions(state: BattleGridState, unitId: string): Bat
 // ─── Action execution ────────────────────────────────────────────────────────
 
 /** Execute a battle action and return the new state. Pure function: does not mutate input. */
+// ─── Damage calculation ──────────────────────────────────────────────────────
+
+/**
+ * Damage formula ported from kys_battle.pas `CalHurtValue`
+ * (bolstycjw/kys-jedisdl, community reconstruction of the DOS engine).
+ *
+ * Source-confirmed steps (Pascal):
+ *   att  = Rrole.Attack + mhurt div 3        (mhurt = art Attack[level-1])
+ *   def  = Rrole.Defence * 2
+ *   r    = att - def + random(20) - random(20)
+ *   dis  = min(10, |dx| + |dy|)
+ *   r    = max(r, att div 10 + random(10) - random(10))
+ *   r    = r * (100 - (dis - 1) * 3) div 100
+ *   r <= 0 → random(10) + 1;  cap 9999
+ *
+ * NOT ported (no data in the current content package — Unknown):
+ *   team Knowledge bonus, MagicType attributes (Fist/Sword/Knife/Unusual),
+ *   Hurt damage discount, weapon/armor/neigong equipment bonuses.
+ */
+export function calculateBattleDamage(
+  attacker: BattleUnit,
+  target: BattleUnit,
+  art: BattleMartialArt,
+): number {
+  const rand = (n: number) => Math.floor(Math.random() * n); // Pascal random(n) ∈ [0, n)
+  const att = attacker.attack + Math.floor(art.damage / 3);
+  const def = target.defense * 2;
+  let result = att - def + rand(20) - rand(20);
+  const dis = Math.min(10, Math.abs(attacker.x - target.x) + Math.abs(attacker.y - target.y));
+  result = Math.max(result, Math.floor(att / 10) + rand(10) - rand(10));
+  result = Math.floor(result * (100 - (dis - 1) * 3) / 100);
+  if (result <= 0) result = rand(10) + 1;
+  if (result > 9999) result = 9999;
+  return result;
+}
+
 export function executeBattleAction(prev: BattleGridState, action: BattleAction): BattleGridState {
   if (prev.outcome !== 'ongoing') return prev;
 
@@ -287,13 +323,9 @@ export function executeBattleAction(prev: BattleGridState, action: BattleAction)
       const art = unit.arts[action.artIndex ?? 0] ?? unit.arts[0];
       if (!art || !isInRange(unit, target, art.range)) return prev;
 
-      // Damage calculation (Community Implementation, based on KYS CalHurtValue structure):
-      // base = art damage + attack bonus; reduce by target defense; add ±20% variance
-      const baseDamage = art.damage + Math.floor(unit.attack / 2);
-      const raw = baseDamage - target.defense;
-      const variance = 0.8 + Math.random() * 0.4; // ±20%
-      const mitigation = target.defending ? 0.5 : 1;
-      const finalDamage = Math.max(1, Math.floor(raw * variance * mitigation));
+      // Damage calculation: kys_battle.pas CalHurtValue port (see calculateBattleDamage).
+      // Defending mitigation (×0.5) is a Community Implementation layer on top.
+      const finalDamage = Math.max(1, Math.floor(calculateBattleDamage(unit, target, art) * (target.defending ? 0.5 : 1)));
       target.hp = Math.max(0, target.hp - finalDamage);
       unit.hasActed = true;
 

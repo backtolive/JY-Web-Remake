@@ -4,7 +4,7 @@ import {
   createBattleGrid, executeBattleAction, getAvailableActions,
   tileDistance, isInRange, getLivingUnits, isValidPosition, isWaterTile,
   enemyAIAction, resolveEnemyPhase, serializeBattleState, deserializeBattleState,
-  bfsDistances,
+  bfsDistances, calculateBattleDamage,
 } from '../../packages/game-core/src/battle-grid.ts';
 
 function makePlayer(over = {}) {
@@ -157,10 +157,10 @@ describe('battle-grid', () => {
       });
       const next = executeBattleAction(state, { type: 'attack', unitId: 'p1', targetId: 'e1', artIndex: 1 });
       const e1 = next.units.find(u => u.id === 'e1');
-      // art/1 damage=40, attack bonus=15, base=55, minus defense 10 = 45
-      // With ±20% variance: 36 to 54
+      // CalHurtValue port: att = 30 + floor(40/3) = 43; def = 10*2 = 20
+      // result = 23 + rand(20)-rand(20) ∈ [4,42]; floor att/10±9; dis=1 → no falloff
       const damage = 80 - e1.hp;
-      assert.ok(damage >= 36 && damage <= 54, `damage ${damage} out of range [36,54]`);
+      assert.ok(damage >= 4 && damage <= 42, `damage ${damage} out of range [4,42]`);
       assert.equal(next.log.length, 1);
       assert.equal(next.log[0].action, 'attack');
       assert.equal(next.log[0].damage, damage);
@@ -173,9 +173,9 @@ describe('battle-grid', () => {
       });
       const next = executeBattleAction(state, { type: 'attack', unitId: 'p1', targetId: 'e1', artIndex: 1 });
       const e1 = next.units.find(u => u.id === 'e1');
-      // base 45 * 0.5 = 22.5, with ±20% variance: 18 to 27
+      // CalHurtValue [4,42] * 0.5 (defending) → [2,21]
       const damage = 80 - e1.hp;
-      assert.ok(damage >= 18 && damage <= 27, `damage ${damage} out of range [18,27]`);
+      assert.ok(damage >= 2 && damage <= 21, `damage ${damage} out of range [2,21]`);
     });
 
     it('kills a unit when HP reaches 0', () => {
@@ -439,6 +439,73 @@ describe('battle-grid terrain (ALLSIN.GRP ground/building layers)', () => {
     });
     const action = enemyAIAction(state, 'e1');
     assert.equal(action.type, 'defend');
+  });
+});
+
+describe('calculateBattleDamage (kys_battle.pas CalHurtValue port)', () => {
+  const baseAttacker = {
+    id: 'p', name: 'P', hp: 100, maxHp: 100, mp: 0, maxMp: 0,
+    attack: 30, defense: 0, speed: 10, x: 0, y: 0, isPlayer: true,
+    arts: [], defending: false, hasActed: false,
+  };
+  const baseTarget = {
+    id: 'e', name: 'E', hp: 100, maxHp: 100, mp: 0, maxMp: 0,
+    attack: 0, defense: 10, speed: 10, x: 3, y: 2, isPlayer: false,
+    arts: [], defending: false, hasActed: false,
+  };
+  const art = { id: 'a', name: 'A', damage: 40, range: 2 };
+
+  // Stub Math.random so rand(n) = floor(0.5 * n) is deterministic.
+  function withFixedRandom(fn) {
+    const orig = Math.random;
+    Math.random = () => 0.5;
+    try { return fn(); } finally { Math.random = orig; }
+  }
+
+  it('computes att - def with per-tile distance falloff', () => {
+    withFixedRandom(() => {
+      // att = 30 + floor(40/3) = 43; def = 10*2 = 20
+      // result = 43 - 20 + (10-10) = 23; dis = |3|+|2| = 5
+      // floor: max(23, floor(43/10)+(5-5)) = 23
+      // falloff: 23 * (100 - (5-1)*3) / 100 = 23 * 0.88 = 20.24 → 20
+      assert.equal(calculateBattleDamage(baseAttacker, baseTarget, art), 20);
+    });
+  });
+
+  it('applies no falloff at adjacent range (dis = 1)', () => {
+    withFixedRandom(() => {
+      const adjacent = { ...baseTarget, x: 1, y: 0 };
+      // result = 23; dis = 1 → falloff ×1 → 23
+      assert.equal(calculateBattleDamage(baseAttacker, adjacent, art), 23);
+    });
+  });
+
+  it('caps distance falloff at dis = 10', () => {
+    withFixedRandom(() => {
+      const far = { ...baseTarget, x: 40, y: 40 }; // dis = 80 → capped 10
+      // result = 23; dis = 10 → falloff (100 - 9*3)/100 = 0.73 → 23*0.73 = 16.79 → 16
+      assert.equal(calculateBattleDamage(baseAttacker, far, art), 16);
+    });
+  });
+
+  it('clamps to a minimum of 1 when net damage is non-positive', () => {
+    withFixedRandom(() => {
+      const weak = { ...baseAttacker, attack: 0 };
+      const tanky = { ...baseTarget, defense: 100, x: 1, y: 0 };
+      // att = 0 + 13 = 13; def = 200; result = -187
+      // floor: max(-187, floor(13/10) + 0) = 1; dis = 1 → 1
+      assert.equal(calculateBattleDamage(weak, tanky, art), 1);
+    });
+  });
+
+  it('uses the floor (att div 10) to keep a weak art dealing some damage', () => {
+    withFixedRandom(() => {
+      // art damage 0 → att = 30; def = 10*2 = 20; result = 10
+      // floor: max(10, floor(30/10) + 0) = max(10, 3) = 10; dis = 1 → 10
+      const noDmg = { ...art, damage: 0 };
+      const adjacent = { ...baseTarget, x: 1, y: 0 };
+      assert.equal(calculateBattleDamage(baseAttacker, adjacent, noDmg), 10);
+    });
   });
 });
 

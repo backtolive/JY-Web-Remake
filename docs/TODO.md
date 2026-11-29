@@ -40,7 +40,7 @@
 - [x] 戰鬥回合展示 UI（逐步 HP 變化）：`resolveBattleDetail()` 回傳回合明細；戰鬥 UI 顯示回合表格（玩家/敵人傷害、HP 變化）；死亡 HP 紅色標出。
 - [x] RANGER.GRP 武功表提取（136B×93）：名稱/類型/傷害(10級)/攻擊範圍(10級)；43 種類型；傷害 0-900；範圍 1-6。
 - [x] 戰鬥子系統基礎實現：① 武功表接入內容包（93 種，傷害+範圍）；② 探索其他 GRP 檔（FIGHT*.GRP 100+ 戰鬥場地、EFT.GRP 特效、WARFLD.GRP 大型格線、R1/R2/R3 替代角色表）；③ 格子制戰鬥引擎（`battle-grid.ts`：15×11 格線、移動/攻擊/防禦/逃跑、敵人 AI、回合管理、24 測試）。
-- [ ] 戰鬥子系統完整實現（待原版證據）：① Web UI 接入格子制戰鬥（**已完成**：`BattleView.tsx` 16×16 viewport of 64×64、單位標記＋HP 條、移動/攻擊/防禦/撤退、敵人 AI、回合系統、戰鬥日志、接入完整事件流）；② FIGHT*.GRP 地形解碼（壓縮格線，需 Pascal 源码；**ALLSIN.GRP 場景層已用作替代地形**）；③ 敵人屬性從原版數據提取（位置已由 WAR.STA 提供，屬性仍為佔位）；④ 武功 MP 消耗系統；⑤ 戰鬥動畫/過場；⑥ 攻擊範圍語意驗證（DOS 實測）。KDEF opcode 6 只觸發（encounter ID + 3 未知參數），戰鬥細節在 RANGER.GRP 武功表＋原版引擎。目前 `battle-grid.ts` 為 Community Implementation 佔位，非原版還原。
+- [ ] 戰鬥子系統完整實現（待原版證據）：① Web UI 接入格子制戰鬥（**已完成**：`BattleView.tsx` 16×16 viewport of 64×64、單位標記＋HP 條、移動/攻擊/防禦/撤退、敵人 AI（BFS 路徑搜尋）、回合系統、戰鬥日志、接入完整事件流）；② FIGHT*.GRP 地形解碼（壓縮格線，需 Pascal 源码；**ALLSIN.GRP 場景層已用作替代地形**）；③ 敵人屬性從原版數據提取（位置已由 WAR.STA 提供，屬性仍為佔位）；④ 武功 MP 消耗系統（需 RStyles.NeedMP 偏移）；⑤ 戰鬥動畫/過場；⑥ 攻擊範圍語意驗證（DOS 實測）；⑦ 傷害公式未移植部分（Knowledge／MagicType 屬性／Hurt 折扣／武器防具內功）。**傷害公式主體已依 `CalHurtValue` 移植**（Source Confirmed）。KDEF opcode 6 只觸發（encounter ID + 3 未知參數），戰鬥細節在 RANGER.GRP 武功表＋原版引擎。目前 `battle-grid.ts` 為 Community Implementation 佔位，非原版還原。
 - [x] MOD 生成器支援產出多個 MOD 包：`prepare-mod-preview.mjs` 產出 3 包（Alpha p10 / Beta p20 / Gamma p5），含衝突演示（Alpha+Beta 同目標 PATCH_CONFLICT）；`loadBase` 支援 bundle 格式。
 - [x] 戰鬥 Web UI 接入格子制戰鬥＋完整事件流：`BattleView.tsx`（16×16 viewport of 64×64 格線、單位標記＋HP 條、移動/攻擊/防禦/撤退、敵人 AI、回合系統、戰鬥日志）；戰鬥結果回傳事件續行（victory/defeat/escape 分支）；瀏覽器實測對話→選項→格子戰鬥→勝利→事件續行。
 - [x] WAR.STA 戰鬥數據入內容包：186B×140 記錄（TWarData）提取；`battles` 欄位含敵人位置＋多敵配置；內容包 digest `18d68a15d8237aee`。
@@ -51,6 +51,7 @@
 - [x] 場景快轉卡片顯示修正：移出預設關閉的 `content-settings` details 為獨立 side-card；`@media(max-width:1000px)` CSS 加 `:not(.scene-teleport)` 例外；3 場景按鈕名稱可見、點擊可傳送。
 - [x] ALLSIN.GRP 戰鬥地形接入：`App.tsx` 從當前場景 projected map 提取 ground/building 層（Uint16→Int16）傳給預覽面板；兩個 BattleView 皆接收地形；水格（kys_battle.pas SeekPath2 範圍）＋建築格（>0）不可通行；出生點 nudge 避障；5 個新單元測試（191/191 通過）；E2E 場景 53（2041 障礙格）與場景 70 驗證通過。
 - [x] 敵方 AI BFS 路徑搜尋：`bfsDistances` 距離場（障礙＋存活單位不可通行）；`enemyAIAction` 選 BFS 距離最小的移動，無改善則防禦；4 個新單元測試（195/195 通過）；E2E 確認舊貪心震荡已消失、死胡同口袋穩定防禦。
+- [x] CalHurtValue 傷害公式移植：`calculateBattleDamage` 依 kys_battle.pas（att=attack+damage/3、def=defense*2、±19 隨機、距離折扣 3%/格上限 10、att/10 保底、≤0→1–10、上限 9999）；防禦 ×0.5 維持 Community Implementation；5 個新單元測試（200/200 通過）；E2E 場景 70 驗證（掌法 7 傷害、敵方 6 傷害）。未移植（無數據）：Knowledge／MagicType 屬性／Hurt 折扣／武器防具內功。
 
 ## 2026-11-19：opcode 3 新參數形狀的事件 581 比對
 
