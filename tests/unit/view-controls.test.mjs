@@ -67,7 +67,7 @@ function fakeClock(){
         if(!next)break;time=next[1].at;tasks.delete(next[0]);next[1].callback();}time=until;}};
 }
 
-test('Live camera view: minimap projection matches actual Babylon pixels across yaw/pitch; held input follows current yaw',async()=>{
+test('Live camera view: minimap projection matches actual Babylon pixels across yaw/pitch; held input stays on grid axes',async()=>{
   const requireFromWeb=createRequire(new URL('../../apps/web/package.json',import.meta.url));
   const load=module=>import(pathToFileURL(requireFromWeb.resolve('@babylonjs/core/'+module)).href);
   const [{NullEngine},{Scene},{ArcRotateCamera},{Camera},{Vector3,Matrix},{Viewport}]=await Promise.all([
@@ -88,26 +88,30 @@ test('Live camera view: minimap projection matches actual Babylon pixels across 
       }
     }
   }finally{engine.dispose();}
+  // Keys map to the ORIGINAL grid axes and are camera-independent: rotating the
+  // camera does not change the direction a held key produces.
   let view={...VIEW_CAMERA};const clock=fakeClock(),moves=[];
   const input=createMovementController(d=>moves.push(d),()=>true,clock,()=>view);
   input.keyDown('ArrowRight');clock.advance(65);view={...view,alpha:view.alpha+Math.PI/2};clock.advance(140);
-  assert.deepEqual(moves,['southeast','southwest']);input.clear();
+  assert.deepEqual(moves,['east','east']);input.clear();
   assert.throws(()=>cameraGroundProjection({alpha:NaN,beta:1}),/INVALID_CAMERA_VIEW/);
 });
 
-test('Camera-relative keyboard: tap, chord, held repeat, aliases, focus loss and busy events',()=>{
+test('Grid-axis keyboard: tap, chord, held repeat, aliases, focus loss and busy events',()=>{
+  // Keys map directly to the original grid axes: W/Up=north, S/Down=south,
+  // A/Left=west, D/Right=east. Two-key chords produce the four grid diagonals.
   const clock=fakeClock(),moves=[];let allowed=true;
   const controller=createMovementController(direction=>moves.push(direction),()=>allowed,clock);
-  controller.keyDown('W');controller.keyUp('W');assert.deepEqual(moves,['southwest']);
+  controller.keyDown('W');controller.keyUp('W');assert.deepEqual(moves,['north']);
   moves.length=0;controller.keyDown('w');controller.keyDown('d');controller.keyUp('d');controller.keyUp('w');
-  assert.deepEqual(moves,['south']);clock.advance(1000);assert.equal(moves.length,1);
+  assert.deepEqual(moves,['northeast']);clock.advance(1000);assert.equal(moves.length,1);
   moves.length=0;controller.keyDown('w');clock.advance(20);controller.keyDown('d');clock.advance(45);
-  assert.deepEqual(moves,['south']); // no spurious first single-key step
-  clock.advance(140);assert.deepEqual(moves,['south','south']);
-  controller.keyUp('w');clock.advance(140);assert.equal(moves.at(-1),'southeast');
+  assert.deepEqual(moves,['northeast']); // no spurious first single-key step
+  clock.advance(140);assert.deepEqual(moves,['northeast','northeast']);
+  controller.keyUp('w');clock.advance(140);assert.equal(moves.at(-1),'east');
   controller.keyUp('d');clock.advance(1000);assert.equal(moves.length,3);
   moves.length=0;controller.keyDown('ArrowUp');controller.keyDown('w');clock.advance(65);
-  assert.deepEqual(moves,['southwest']);controller.clear();clock.advance(1000);assert.equal(moves.length,1);
+  assert.deepEqual(moves,['north']);controller.clear();clock.advance(1000);assert.equal(moves.length,1);
   controller.keyDown('s');allowed=false;clock.advance(65);controller.keyUp('s');assert.equal(moves.length,1);
   assert.equal(controller.keyDown('e'),false);
 });

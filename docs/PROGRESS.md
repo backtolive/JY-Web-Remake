@@ -1,6 +1,17 @@
 # 進度 — 2026-11-29
 
-## 2026-11-29：CalHurtValue 傷害公式移植（最新）
+## 2026-11-29：世界↔場景門道幾何＋方向鍵重映射（最新）
+
+Phase: Phase 7 apps/web 可操作切片。Status: **方向鍵改依原版座標軸（上=北/下=南/左=西/右=東，畫面呈斜向）；場景→世界出口改為邊界處一排 portal（寬度依原始地圖走廊量測）；世界→場景入口與出口分離**
+- Completed Tasks: `view-controls.ts` 方向鍵從「畫面空間→旋轉為 grid」改為**直接映射原版 grid 軸**（`keyGridDirection`：W/↑=north、S/↓=south、A/←=west、D/→=east；雙鍵和弦產四 grid 對角），相機旋轉不再影響鍵方向；`createMovementController` 改以 `Set` 持鍵、`direction()` 直接合成 grid 方向（`_getView` 參數保留但不再用於鍵映射）；`App.tsx` 鍵盤提示改「依原版座標軸移動（上=右上、下=左下、左=左上、右=右下）」。`combine-world-scenes.py` 新增 `make_exit_portals(entry_x, entry_y, blocked, npc_cells, ...)`——出口為**邊界處一排 portal**（方向自動依入口最靠近的邊界判斷：下緣→水平、右緣→垂直；寬度=入口處走廊寬度，依原始 ALLSIN 建築層量測，clamp [3,7]；排置於最近自由邊界列、以入口垂直座標為中心），世界→場景入口維持 RANGER.GRP 位置（門內），與出口分離避免立即重觸發。重生成 combined world（新 hash `39e7bc1d5b6e8266`）：場景 1 出口 5 格 (21-25,63)、場景 53 5 格 (19-23,63)、場景 55 3 格 (29-31,63)、場景 63 7 格 (17-23,63)、場景 70 3 格 (63,28-30)（右緣垂直）。`vite.config.ts` 指向新 combined world。更新 2 個 view-controls 測試（鍵→grid 軸、相機無關）。
+- Files Changed: `apps/web/src/view-controls.ts`、`apps/web/src/App.tsx`、`apps/web/vite.config.ts`、`tests/unit/view-controls.test.mjs`、`tools/extractor/combine-world-scenes.py`、docs。
+- Tests Executed: 單元 200/200（concurrency=2）；web typecheck；schema:check；web build；瀏覽器 E2E（4173，場景 53 擂鼓山）。
+- Test Results: 全通過。E2E：方向鍵 上=344/213→344/212(north)、下→+1(south)、左→-1(west)、右→+1(east)；傳入場景 53 入口 (21,54)，南行到 (21,63) 出口排即傳回世界 (175,221)，第 10 步正常移動 (175,222)（無立即重觸發）；繞行到左端出口格 (19,63) 亦成功傳回 (175,221)。80 個 map 全 portal 驗證 0 問題（無 blocked/missing dest）。
+- Research Findings: 場景 53 走廊在 y=55 收窄到 x=21-22、y=56+ 又擴大；出口排 y=63 的 x=19-23 全 free 且經下方寬走廊可達（直線西行南行因 y=55 收窄不可達，需繞行）。入口 (21,54) 在門道寬處、與出口排 (y=63) 分離。
+- Known Limitations: 出口排寬度以入口處走廊量測（非邊界處），邊界處若更窄則個別出口格可能需繞行（仍可達）；出口排方向自動判斷（最靠近邊界），非原版門道數據（原版無明確門道寬度欄位，此為 Inferred）；入口維持 RANGER.GRP 位置（未偏移）。
+- Next Recommended Tasks: ① 原版門道寬度數據研究（若 RANGER/ALLSIN 有門道幾何）；② 從世界入口可達性增加完整場景；③ 戰鬥動畫；④ 武功 MP 成本；⑤ 敵方巡邏/脫困行為。
+
+## 2026-11-29：CalHurtValue 傷害公式移植
 
 Phase: Phase 5 戰鬥子系統。Status: **傷害計算由 ±20% 佔位改為 kys_battle.pas `CalHurtValue` 移植（Source Confirmed 步驟）**
 - Completed Tasks: `battle-grid.ts` 新增 `calculateBattleDamage(attacker, target, art)`——att = attack + floor(art.damage/3)；def = defense*2；result = att - def + rand(20)-rand(20)；距離折扣 min(10, 曼哈頓)*3%/格；floor = max(result, att div 10 + rand(10)-rand(10))；≤0 → rand(10)+1；上限 9999；防禦 ×0.5 維持為 Community Implementation 層。5 個新單元測試（確定性 stub Math.random：基礎+距離折扣、adjacent 無折扣、dis=10 上限、最低 1 傷害、att div 10 floor）；更新 2 個既有傷害範圍斷言（[4,42]／防禦 [2,21]）。

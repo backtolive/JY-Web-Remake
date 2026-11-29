@@ -43,26 +43,39 @@ export function screenToGridDirection(x: number, y: number, alpha:number=VIEW_CA
   return `${dy < 0 ? 'north' : 'south'}${dx < 0 ? 'west' : 'east'}` as MoveDirection;
 }
 
-const KEY_AXES: Readonly<Record<string, ScreenDirection>> = {
-  arrowup: { x: 0, y: -1 }, w: { x: 0, y: -1 },
-  arrowdown: { x: 0, y: 1 }, s: { x: 0, y: 1 },
-  arrowleft: { x: -1, y: 0 }, a: { x: -1, y: 0 },
-  arrowright: { x: 1, y: 0 }, d: { x: 1, y: 0 },
+/** Keyboard maps directly to the ORIGINAL coordinate axes (grid), not screen space.
+ * The 45° camera makes these appear as screen diagonals — matching the original game,
+ * where arrow keys moved along the game's x/y axes (one tile per axis step):
+ *   up    = north (grid -y) → appears upper-right on screen
+ *   down  = south (grid +y) → appears lower-left on screen
+ *   left  = west  (grid -x) → appears upper-left on screen
+ *   right = east  (grid +x) → appears lower-right on screen
+ * Two-key chords still produce the four grid diagonals (e.g. up+right = northeast).
+ */
+const KEY_DIRECTIONS: Readonly<Record<string, MoveDirection>> = {
+  arrowup: 'north', w: 'north',
+  arrowdown: 'south', s: 'south',
+  arrowleft: 'west', a: 'west',
+  arrowright: 'east', d: 'east',
 };
-export function keyScreenDirection(key: string): ScreenDirection | undefined {
-  return Object.hasOwn(KEY_AXES, key.toLowerCase()) ? KEY_AXES[key.toLowerCase()] : undefined;
+export function keyGridDirection(key: string): MoveDirection | undefined {
+  return Object.hasOwn(KEY_DIRECTIONS, key.toLowerCase()) ? KEY_DIRECTIONS[key.toLowerCase()] : undefined;
 }
 
 interface Clock { schedule(callback: () => void, delay: number): number; cancel(id: number): void }
 /** Brief chord window avoids moving along the first key before a two-key diagonal. */
-export function createMovementController(move: (direction: MoveDirection) => void, canMove: () => boolean, clock: Clock, getView:()=>CameraView=()=>VIEW_CAMERA) {
-  const held = new Map<string, ScreenDirection>();
+export function createMovementController(move: (direction: MoveDirection) => void, canMove: () => boolean, clock: Clock, _getView?: () => CameraView) {
+  const held = new Set<string>();
   let timer: number | undefined, moved = false;
-  const direction = () => {
-    const values = [...held.values()];
-    const x = Number(values.some(v => v.x > 0)) - Number(values.some(v => v.x < 0));
-    const y = Number(values.some(v => v.y > 0)) - Number(values.some(v => v.y < 0));
-    const view=getView();return screenToGridDirection(x,y,view.alpha,view.gridYSign??1);
+  const direction = (): MoveDirection | null => {
+    const dirs = [...held].map(k => KEY_DIRECTIONS[k]).filter((d): d is MoveDirection => !!d);
+    const ns = Number(dirs.includes('south')) - Number(dirs.includes('north')); // +1 south, -1 north
+    const ew = Number(dirs.includes('east')) - Number(dirs.includes('west'));   // +1 east, -1 west
+    if (ns === 0 && ew === 0) return null;
+    const nsPart = ns < 0 ? 'north' : ns > 0 ? 'south' : null;
+    const ewPart = ew < 0 ? 'west' : ew > 0 ? 'east' : null;
+    if (nsPart && ewPart) return `${nsPart}${ewPart}` as MoveDirection;
+    return (nsPart ?? ewPart) as MoveDirection;
   };
   function clear() { if (timer !== undefined) clock.cancel(timer); timer = undefined; held.clear(); moved = false; }
   function tick() {
@@ -75,11 +88,11 @@ export function createMovementController(move: (direction: MoveDirection) => voi
   }
   return {
     keyDown(key: string) {
-      const axis = keyScreenDirection(key); if (!axis) return false;
+      const dir = keyGridDirection(key); if (!dir) return false;
       if (!canMove()) { clear(); return true; }
       const normalized = key.toLowerCase();
       if (held.has(normalized)) return true;
-      held.set(normalized, axis);
+      held.add(normalized);
       if (timer === undefined) { moved = false; timer = clock.schedule(tick, 65); }
       return true;
     },

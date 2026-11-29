@@ -183,6 +183,60 @@ def load_scene_entrances(root):
             results.append((s, wx, wy, sx, sy, name))
     return results
 
+def make_exit_portals(entry_x, entry_y, blocked, npc_cells, world_map_id, to_x, to_y):
+    """Create a ROW of exit portal cells at the scene boundary nearest the entry.
+    The scene's exit has a WIDTH (a doorway), not a single point:
+      - direction is auto-detected from which boundary the entry is nearest;
+      - width = the corridor/doorway width through the entry, measured from the
+        original scene map (ALLSIN.GRP building layer), clamped to [3, 7];
+      - the row sits on the nearest free boundary line, centered on the entry.
+    The world->scene entry stays at the RANGER.GRP position (just inside the
+    doorway), so entry and exit are separated and do not immediately re-trigger.
+    """
+    W = H = 64
+    is_free = lambda x, y: (y * W + x) not in blocked and (y * W + x) not in npc_cells
+    dists = sorted([
+        ('top', entry_y), ('bottom', H - 1 - entry_y),
+        ('left', entry_x), ('right', W - 1 - entry_x),
+    ], key=lambda t: t[1])
+    boundary = dists[0][0]
+    horiz = boundary in ('top', 'bottom')
+    # Measure the corridor/doorway width through the entry (original map data).
+    if horiz:
+        lo = hi = entry_x
+        while lo > 0 and is_free(lo - 1, entry_y): lo -= 1
+        while hi < W - 1 and is_free(hi + 1, entry_y): hi += 1
+    else:
+        lo = hi = entry_y
+        while lo > 0 and is_free(entry_x, lo - 1): lo -= 1
+        while hi < H - 1 and is_free(entry_x, hi + 1): hi += 1
+    width = max(3, min(7, hi - lo + 1))
+    center = entry_x if horiz else entry_y
+    # Find the nearest free boundary line to the edge, around the entry's perpendicular coord.
+    edge = 0 if boundary in ('top', 'left') else (H - 1 if boundary == 'bottom' else (W - 1))
+    step = 1 if boundary in ('top', 'left') else -1
+    limit = H if horiz else W
+    bline = edge
+    for off in range(0, 20):
+        candidate = edge + step * off
+        if not (0 <= candidate < limit):
+            break
+        if (is_free(candidate, center) if not horiz else is_free(center, candidate)):
+            bline = candidate
+            break
+    half = width // 2
+    portals = []
+    for i in range(-half, width - half):
+        if horiz:
+            px, py = center + i, bline
+        else:
+            px, py = bline, center + i
+        if 0 <= px < W and 0 <= py < H and is_free(px, py):
+            portals.append({'x': px, 'y': py, 'mapId': world_map_id, 'toX': to_x, 'toY': to_y})
+    if not portals:
+        portals.append({'x': entry_x, 'y': entry_y, 'mapId': world_map_id, 'toX': to_x, 'toY': to_y})
+    return portals
+
 def main():
     if len(sys.argv) < 2:
         print('Usage: python tools/extractor/combine-world-scenes.py <original-directory> [full-scene-ids...]')
@@ -279,32 +333,20 @@ def main():
             scene_blocked = set(scenes[sid]['blocked'])
             npc_cells = {n['y'] * 64 + n['x'] for n in scenes[sid]['npcs']}
             occupied = scene_blocked | npc_cells
-            # Return portal: find a free cell near entry with same parity
-            ssrc_x, ssrc_y = entry_x, entry_y
-            anchor_parity = (entry_x + entry_y) % 2
-            for r in range(1, 12):
-                found = False
-                for dx in range(-r, r+1):
-                    for dy in range(-r, r+1):
-                        cx, cy = entry_x+dx, entry_y+dy
-                        if 0 <= cx < 64 and 0 <= cy < 64 and cy*64+cx not in occupied:
-                            if (cx+cy) % 2 != anchor_parity:
-                                continue
-                            ssrc_x, ssrc_y = cx, cy
-                            found = True
-                            break
-                    if found: break
-                if found: break
+            # Exit: a ROW of portals at the scene boundary (the doorway has width),
+            # measured from the original map; entry stays at RANGER.GRP (inside doorway).
+            exit_portals = make_exit_portals(entry_x, entry_y, occupied, set(),
+                                             world_map_id, portal_x, portal_y)
             maps.append({
                 'id': mid, 'name': f'場景 {sid}：{name}',
                 'width': 64, 'height': 64,
                 'blocked': scenes[sid]['blocked'],
                 'npcs': npcs,
-                'portals': [{'x': ssrc_x, 'y': ssrc_y, 'mapId': world_map_id,
-                             'toX': portal_x, 'toY': portal_y}],
+                'portals': exit_portals,
             })
-            print(f'  Full portal: world({portal_x},{portal_y}) -> scene{sid}({entry_x},{entry_y}); '
-                  f'scene{sid}({ssrc_x},{ssrc_y}) -> world({portal_x},{portal_y})')
+            ex_desc = ','.join(f"({pp['x']},{pp['y']})" for pp in exit_portals)
+            print(f'  Full portal: world({portal_x},{portal_y}) -> scene{sid} entry({entry_x},{entry_y}); '
+                  f'scene{sid} exit[{len(exit_portals)} cells] {ex_desc} -> world({portal_x},{portal_y})')
         else:
             # Minimal placeholder scene (no tile data, just a return portal)
             maps.append({

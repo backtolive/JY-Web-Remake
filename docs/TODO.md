@@ -52,6 +52,7 @@
 - [x] ALLSIN.GRP 戰鬥地形接入：`App.tsx` 從當前場景 projected map 提取 ground/building 層（Uint16→Int16）傳給預覽面板；兩個 BattleView 皆接收地形；水格（kys_battle.pas SeekPath2 範圍）＋建築格（>0）不可通行；出生點 nudge 避障；5 個新單元測試（191/191 通過）；E2E 場景 53（2041 障礙格）與場景 70 驗證通過。
 - [x] 敵方 AI BFS 路徑搜尋：`bfsDistances` 距離場（障礙＋存活單位不可通行）；`enemyAIAction` 選 BFS 距離最小的移動，無改善則防禦；4 個新單元測試（195/195 通過）；E2E 確認舊貪心震荡已消失、死胡同口袋穩定防禦。
 - [x] CalHurtValue 傷害公式移植：`calculateBattleDamage` 依 kys_battle.pas（att=attack+damage/3、def=defense*2、±19 隨機、距離折扣 3%/格上限 10、att/10 保底、≤0→1–10、上限 9999）；防禦 ×0.5 維持 Community Implementation；5 個新單元測試（200/200 通過）；E2E 場景 70 驗證（掌法 7 傷害、敵方 6 傷害）。未移植（無數據）：Knowledge／MagicType 屬性／Hurt 折扣／武器防具內功。
+- [x] 世界↔場景門道幾何＋方向鍵重映射：方向鍵改依原版座標軸（`keyGridDirection`：W/↑=north、S/↓=south、A/←=west、D/→=east，雙鍵和弦產四 grid 對角，相機旋轉不影響鍵方向）；`createMovementController` 改以 `Set` 持鍵、直接合成 grid 方向；場景→世界出口改為**邊界處一排 portal**（`make_exit_portals`：方向自動依入口最靠近邊界判斷、寬度=入口處走廊寬度依 ALLSIN 建築層量測 clamp[3,7]、排置最近自由邊界列）；世界→場景入口維持 RANGER.GRP 位置與出口分離；重生成 combined world（hash `39e7bc1d5b6e8266`，5 場景出口 5/5/3/7/3 格）；更新 2 個 view-controls 測試（200/200 通過）；E2E 場景 53（入口 (21,54)→南行 (21,63) 出口排傳回世界 (175,221)；繞行左端 (19,63) 亦傳回；無立即重觸發）。出口寬度為 Inferred（原版無門道寬度欄位）。
 
 ## 2026-11-19：opcode 3 新參數形狀的事件 581 比對
 
